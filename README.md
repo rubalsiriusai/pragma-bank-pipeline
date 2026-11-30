@@ -33,14 +33,6 @@ pragma-bank-pipeline/
 └── outputs/       (not in git)  # intake reports, tokenized shards, model runs, embeddings, logs
 ```
 
-Data never goes to GitHub: it is large (files over 100 MB) and customer-level bank
-data. `.gitignore` excludes `data/`, `outputs/`, every `.parquet`, the virtual
-environment and the real-customer test fixture.
-
-Secrets never go in the code either: AWS keys live only in `aws configure` on the
-machine that downloads the data, and the S3 location is passed at run time
-(`S3_PATH=...`). `.gitignore` also blocks `.env` files, `*.pem` keys and `.aws/`.
-
 ## Run on a GPU VM (full training)
 
 Prerequisites on the VM: NVIDIA driver (`nvidia-smi` works), `git`, and AWS CLI v2.
