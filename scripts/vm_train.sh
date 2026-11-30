@@ -16,24 +16,43 @@
 #   N_WORKERS        tokenizer processes             (default: half the CPU cores)
 #   NOW              intake clock; must be after the data's last event (default 2028-10-13)
 #   EVAL_TS          label eval point                (default 2027-10-01)
+#   TOK              tokenized output folder         (default outputs/tok)
+#   RUNS             training runs root              (default outputs/runs)
+#   VALIDATION       shard validation report folder  (default outputs/validation)
+#   MAX_USERS        tokenize only the first N users (default: all; for dry runs)
+#
+# Step 4b runs notebooks/foundation_model_data_pipeline_validation.ipynb headless on the
+# tokenized shards and stops before pretraining if any check FAILs; the executed
+# notebook and a CSV report land in outputs/validation/.
+#
+# The same script runs a CPU dry run on Windows (Git Bash) or Linux without a GPU,
+# for example with the short fixed-step config:
+#   MAX_USERS=1000 TOK=outputs/cpu_smoke/tok RUNS=outputs/cpu_smoke/runs \
+#   VALIDATION=outputs/cpu_smoke/validation PRETRAIN_CONFIG=configs/pretrain_cpu_smoke.yaml \
+#   RUN_NAME=cpu_smoke bash scripts/vm_train.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 MODEL_SIZE="${MODEL_SIZE:-small}"
 RUN_NAME="${RUN_NAME:-bank_${MODEL_SIZE}}"
 PRETRAIN_CONFIG="${PRETRAIN_CONFIG:-auto}"
-N_WORKERS="${N_WORKERS:-$(( $(nproc) / 2 ))}"
+CORES="$(nproc 2>/dev/null || echo 2)"
+N_WORKERS="${N_WORKERS:-$(( CORES > 1 ? CORES / 2 : 1 ))}"
 NOW="${NOW:-2028-10-13}"
 EVAL_TS="${EVAL_TS:-2027-10-01}"
 
 RAW=data/raw
 PROCESSED=data/processed
-TOK=outputs/tok
-RUNS=outputs/runs
+TOK="${TOK:-outputs/tok}"
+RUNS="${RUNS:-outputs/runs}"
+VALIDATION="${VALIDATION:-outputs/validation}"
+MAX_USERS_ARGS=()
+if [ -n "${MAX_USERS:-}" ]; then MAX_USERS_ARGS=(--max-users "$MAX_USERS"); fi
 mkdir -p outputs
 
+# Linux venvs keep the activate script in bin/, Windows venvs in Scripts/
 # shellcheck disable=SC1091
-source .venv/bin/activate
+if [ -f .venv/bin/activate ]; then source .venv/bin/activate; else source .venv/Scripts/activate; fi
 stage() { echo; echo "=== [$(date '+%F %T')] $* ==="; }
 
 stage "0. environment"
@@ -62,12 +81,20 @@ python scripts/validate_outputs.py --samples 50 --now "$NOW"
 pragmatiq validate "$PROCESSED"
 
 if [ ! -f "$TOK/shard_manifest.json" ]; then
-  stage "4. tokenize ($N_WORKERS workers)"
+  stage "4. tokenize ($N_WORKERS workers${MAX_USERS:+, first $MAX_USERS users})"
   pragmatiq tokenize "$PROCESSED" --out "$TOK" --config configs/pragmatiq_tokenizer.yaml \
-      --n-workers "$N_WORKERS"
+      --n-workers "$N_WORKERS" ${MAX_USERS_ARGS[@]+"${MAX_USERS_ARGS[@]}"}
 else
   stage "4. tokenize: skipped ($TOK/shard_manifest.json exists)"
 fi
+
+stage "4b. validate the tokenized shards (notebook; stops on any FAIL)"
+mkdir -p "$VALIDATION"
+PRAGMATIQ_TOK_DIR="$TOK" NOW="$NOW" VALIDATION_STRICT=1 VALIDATION_REPORT_DIR="$VALIDATION" \
+  python -m jupyter nbconvert --to notebook --execute \
+      notebooks/foundation_model_data_pipeline_validation.ipynb \
+      --output-dir "$VALIDATION" --ExecutePreprocessor.timeout=3600
+echo "report: $VALIDATION/data_pipeline_validation_report.csv"
 
 stage "5. pretrain $MODEL_SIZE on the GPU (plan first, then train; resumes if interrupted)"
 pragmatiq pretrain "$TOK" --name "$RUN_NAME" --model-size "$MODEL_SIZE" \

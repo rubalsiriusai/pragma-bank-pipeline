@@ -48,6 +48,8 @@ echo "torch wheels from: $TORCH_INDEX"
 uv venv --python "$PYTHON" .venv
 uv pip install --python .venv/bin/python --index-url "$TORCH_INDEX" "torch>=2.6"
 uv pip install --python .venv/bin/python -e "pragmatiq[train]" -e intake
+# headless run of notebooks/foundation_model_data_pipeline_validation.ipynb (vm_train.sh step 4b)
+uv pip install --python .venv/bin/python "pandas>=2.0" nbconvert ipykernel
 
 echo
 echo "=== pragmatiq info (look for \"device\": \"cuda\") ==="
