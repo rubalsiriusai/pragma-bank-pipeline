@@ -18,11 +18,14 @@ pragma-bank-pipeline/
 ├── configs/
 │   ├── intake_mapping.yaml      # reviewed mapping: how each raw table becomes events/profiles
 │   ├── intake_mapping.draft.yaml# what `intake discover` proposed, kept for comparison
-│   └── pragmatiq_tokenizer.yaml # tokenizer settings for this data
+│   ├── pragmatiq_tokenizer.yaml # tokenizer settings for this data
+│   └── pretrain_cpu_smoke.yaml  # 40-step CPU dry run of vm_train.sh before the GPU
+├── notebooks/
+│   └── foundation_model_data_pipeline_validation.ipynb  # checks the tokenized shards before pretraining
 ├── scripts/
 │   ├── vm_setup.sh              # GPU VM: environment with CUDA torch
 │   ├── vm_get_data.sh           # GPU VM: raw tables from S3 -> data/raw
-│   ├── vm_train.sh              # GPU VM: intake -> labels -> verify -> tokenize -> pretrain -> embed -> probe
+│   ├── vm_train.sh              # GPU VM: intake -> labels -> verify -> tokenize -> validate -> pretrain -> embed -> probe
 │   ├── run_pipeline.py          # local end-to-end (small CPU run)
 │   ├── build_labels.py          # real-outcome label tables (default / fraud / churn)
 │   ├── validate_outputs.py      # checks events/profiles against the raw tables (24 checks)
@@ -63,6 +66,7 @@ tail -f outputs/vm_train.log     # Ctrl+C stops watching, not the run
 | 2 labels | default / fraud / churn from real outcomes | `data/processed/labels/` |
 | 3 verify | 24 checks against the raw tables; **stops if any fail** | printed PASS/FAIL |
 | 4 tokenize | vocabulary + token shards | `outputs/tok/` |
+| 4b validate shards | runs `notebooks/foundation_model_data_pipeline_validation.ipynb` on the shards; **stops if any check fails** | `outputs/validation/` |
 | 5 pretrain | shows the plan, then trains; 1 epoch sized to the GPU by default | `outputs/runs/bank_small/` |
 | 6 embed | one vector per customer | `outputs/embeddings_bank_small.parquet` |
 | 7 probe | ROC-AUC per label vs a raw-count baseline | `outputs/probe_bank_small_*.json` |
@@ -86,7 +90,7 @@ and pretraining resumes from its last checkpoint. Training progress is in
 uv venv --python 3.12 .venv
 uv pip install --python .venv/Scripts/python.exe --index-strategy unsafe-best-match \
     --extra-index-url https://download.pytorch.org/whl/cpu \
-    "torch>=2.6" -e "pragmatiq[train,dev]" -e intake reportlab
+    "torch>=2.6" -e "pragmatiq[train,dev]" -e intake reportlab nbconvert ipykernel
 
 # the stages one at a time
 .venv/Scripts/fluxtra-intake check data/raw --mapping configs/intake_mapping.yaml --now 2028-10-13
@@ -94,6 +98,19 @@ uv pip install --python .venv/Scripts/python.exe --index-strategy unsafe-best-ma
 .venv/Scripts/python scripts/build_labels.py --raw data/raw --out data/processed --eval-ts 2027-10-01
 .venv/Scripts/python scripts/validate_outputs.py
 .venv/Scripts/pragmatiq tokenize data/processed --out outputs/pragmatiq/tok --config configs/pragmatiq_tokenizer.yaml --n-workers 4
+# validate the tokenized shards (or open the notebook in Jupyter / VS Code and Run All)
+VALIDATION_STRICT=1 .venv/Scripts/python -m jupyter nbconvert --to notebook --execute \
+    notebooks/foundation_model_data_pipeline_validation.ipynb --output-dir outputs/pragmatiq/validation
+```
+
+CPU dry run of the whole VM script before moving to the GPU (Git Bash on Windows works).
+It uses the first 1,000 customers and 40 pretraining steps, writes everything under
+`outputs/cpu_smoke/`, and proves every stage runs, not that the model is good:
+
+```bash
+MAX_USERS=1000 TOK=outputs/cpu_smoke/tok RUNS=outputs/cpu_smoke/runs \
+VALIDATION=outputs/cpu_smoke/validation PRETRAIN_CONFIG=configs/pretrain_cpu_smoke.yaml \
+RUN_NAME=cpu_smoke bash scripts/vm_train.sh > outputs/cpu_smoke/vm_train.log 2>&1
 ```
 
 `--now 2028-10-13` matters. The data runs to 2028-09-30, and intake drops

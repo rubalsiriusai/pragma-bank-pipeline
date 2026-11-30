@@ -1,0 +1,27 @@
+# CPU dry run of the full training path (pretrain -> embed -> probe) before moving to the GPU.
+# Proves every stage runs end to end; 40 steps is far too few to learn anything useful.
+#
+#   PRETRAIN_CONFIG=configs/pretrain_cpu_smoke.yaml RUN_NAME=cpu_smoke bash scripts/vm_train.sh
+#
+# Same keys as pragmatiq/configs/pretrain.yaml; only the size of the run differs.
+max_steps: 40
+token_budget: 8192       # tokens per forward; small enough for a laptop CPU
+lr_muon: 0.003
+lr_adamw: 0.0003
+weight_decay: 0.01
+warmup_steps: 5
+p_token: 0.15
+p_event: 0.10
+p_key: 0.10
+p_unk: 0.10
+grad_clip: 1.0
+checkpoint_every_min: 15.0   # last.pt is always written when training ends
+log_every: 5
+seed: 0
+deterministic: false
+nan_skip: true
+verbose: true
+wandb: false
+wandb_project: pragmatiq
+accelerator: cpu         # force CPU even if a GPU is visible; the GPU run uses auto
+prefetch_batches: 2
