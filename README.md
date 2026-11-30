@@ -23,7 +23,7 @@ pragma-bank-pipeline/
 ├── notebooks/
 │   └── foundation_model_data_pipeline_validation.ipynb  # checks the tokenized shards before pretraining
 ├── scripts/
-│   ├── vm_setup.sh              # GPU VM: environment with CUDA torch
+│   ├── vm_setup.sh              # GPU VM: environment with CUDA torch (+ flash-attn when it works)
 │   ├── vm_get_data.sh           # GPU VM: raw tables from S3 -> data/raw
 │   ├── vm_train.sh              # GPU VM: intake -> labels -> verify -> tokenize -> validate -> pretrain -> embed -> probe
 │   ├── run_pipeline.py          # local end-to-end (small CPU run)
@@ -57,6 +57,16 @@ mkdir -p outputs
 nohup bash scripts/vm_train.sh > outputs/vm_train.log 2>&1 &
 tail -f outputs/vm_train.log     # Ctrl+C stops watching, not the run
 ```
+
+`vm_setup.sh` also installs **flash-attn**, the fast padding-free attention kernel
+pragmatiq uses on the GPU. It takes a prebuilt wheel matching the installed
+torch / CUDA / Python, runs it once on the GPU, and removes it again if it does not
+work (no matching wheel, or a GPU older than Ampere such as a T4 or V100). In that
+case training uses PyTorch's SDPA attention: same results, slower.
+`pragmatiq info` shows which one you got: `"attention_backend": {"cuda/bf16": "flash"}`
+means flash-attn, `"sdpa"` means the fallback. Options:
+`FLASH_ATTN=build bash scripts/vm_setup.sh` compiles it from source when no wheel
+matches (needs the CUDA toolkit; can take an hour or more), and `FLASH_ATTN=0` skips it.
 
 `vm_train.sh` runs, in order:
 
