@@ -1,0 +1,26 @@
+# Fresh 2-epoch pretrain of the small model on one A10G (24 GB), batch sized to use most of the GPU.
+#   RUN_NAME=bank_small_v2 PRETRAIN_CONFIG=configs/pretrain_small_2epoch.yaml \
+#     nohup bash scripts/vm_train.sh > outputs/vm_train_v2.log 2>&1 &
+max_steps: 2859          # 2 epochs: 2 x 281,012,230 tokens / 196,608 tokens per step
+token_budget: 196608     # measured on the A10G: ~16 GB peak, ~79% GPU-Util, ~393k tok/s
+lr_muon: 0.003           # GUESS: Muon LR
+lr_adamw: 0.0003         # GUESS: AdamW LR
+weight_decay: 0.01
+warmup_steps: 143         # ~5% of max_steps, like auto-config
+# Masking probabilities for the PRAGMA token/event/key scheme.
+p_token: 0.15    # fraction of tokens selected independently
+p_event: 0.10    # fraction of events selected (all tokens in event masked)
+p_key: 0.10      # fraction of (user, key) pairs selected
+p_unk: 0.10      # GUESS: fraction of selected → [UNK], excluded from CE loss
+grad_clip: 1.0
+checkpoint_every_min: 15.0
+log_every: 10
+seed: 0
+deterministic: false     # opt-in reproducible CUDA path; fp32 on GPU (bit-exact), perf cost
+nan_skip: true
+verbose: true            # one-line stderr heartbeat every log_every steps
+wandb: false             # mirror metrics to Weights & Biases (pip install -e ".[tracking]")
+wandb_project: pragmatiq
+accelerator: auto        # auto (CUDA when visible) | cpu | cuda
+prefetch_batches: 2      # batches collated ahead on a background thread (0 = synchronous)
+grad_accum_steps: 1      # one 196,608-token batch per optimizer step

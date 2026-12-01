@@ -107,13 +107,18 @@ def probe_cmd(
     staleness_window: str | None = typer.Option(
         None, help="Drop the most recent window of history before each eval point "
                    "(e.g. 6h, 1d): the paper's event-staleness robustness check."),
+    class_weight: str = typer.Option(
+        "none", help="Class weighting for the probe and baseline: none | balanced "
+                     "(balanced counts a rare positive class as much as the majority)."),
 ) -> None:
     """Probe a trained model on a label table; reports ROC-AUC + PR-AUC vs baseline."""
     from pragmatiq import api
 
     typer.echo(json.dumps(
         api.probe(shard_dir, run, label, device=device, probe_model=probe_model, seed=seed,
-                  staleness_window=staleness_window), indent=2))
+                  staleness_window=staleness_window,
+                  class_weight=None if class_weight.lower() == "none" else class_weight),
+        indent=2))
 
 
 @app.command("uplift")

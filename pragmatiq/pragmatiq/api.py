@@ -524,6 +524,7 @@ def probe(
     with_baseline: bool = True,
     probe_model: str = "gbdt",
     staleness_window: str | int | None = None,
+    class_weight: str | None = None,
 ) -> dict[str, Any]:
     """Probe a trained model on a label table; compares to a raw-count baseline.
 
@@ -538,6 +539,10 @@ def probe(
     the most recent window of history before every eval point — the paper's event
     staleness check (§3.4.2): a model is safe to serve from a lagging feed when its
     metrics barely move. Requires ``eval_ts`` in the label table.
+
+    ``class_weight`` (``None`` or ``"balanced"``) weights the classes when fitting the
+    probe and the baseline alike; ``"balanced"`` lets a rare positive class count as
+    much as the majority. It is echoed in the result.
     """
     with _staging() as stage:
         shard_dir = stage.input(shard_dir)  # type: ignore[assignment]
@@ -546,6 +551,7 @@ def probe(
         from pragmatiq.data.dataset import ShardDataset
         from pragmatiq.models.pragmatiq import PragmaModel
         from pragmatiq.training.probe import (
+            PROBE_CLASS_WEIGHTS,
             EmbeddingProbe,
             RawCountBaseline,
             _load_label_table,
@@ -555,6 +561,8 @@ def probe(
         )
 
         staleness_us = staleness_to_us(staleness_window)
+        if class_weight not in PROBE_CLASS_WEIGHTS:  # fail before the slow embedding pass
+            raise ValueError(f"unknown class_weight {class_weight!r}; choose None or 'balanced'")
         device = _resolve_device(device)
         _ensure_shard_tokenizer_matches_run(shard_dir, run)
         _require_label_table(label_path)
@@ -566,15 +574,17 @@ def probe(
                 f"staleness_window needs an eval_ts column in the label table {str(label_path)!r}")
         cutoffs = cutoffs_from_labels(uids, eval_us, staleness_us)
         emb = embed_users(model, ds, token_budget=token_budget, device=device, cutoffs=cutoffs)
-        probe_res = EmbeddingProbe(model=probe_model, seed=seed).run(emb, label_path)
-        out_dict: dict[str, Any] = {"probe_model": probe_model,
+        probe_res = EmbeddingProbe(model=probe_model, seed=seed,
+                                   class_weight=class_weight).run(emb, label_path)
+        out_dict: dict[str, Any] = {"probe_model": probe_model, "class_weight": class_weight,
                                     "probe_auc": probe_res.auc, "probe_pr_auc": probe_res.pr_auc,
                                     "probe_accuracy": probe_res.accuracy,
                                     "n_test": probe_res.n_test, "prevalence": probe_res.prevalence,
                                     "staleness_window": staleness_window, "staleness_us": staleness_us}
         if with_baseline:
-            base = RawCountBaseline(seed=seed, model=probe_model).run(ds, label_path,
-                                                                     staleness_us=staleness_us)
+            base = RawCountBaseline(seed=seed, model=probe_model,
+                                   class_weight=class_weight).run(ds, label_path,
+                                                                  staleness_us=staleness_us)
             out_dict["baseline_auc"] = base.auc
             out_dict["baseline_pr_auc"] = base.pr_auc
         ds.close()

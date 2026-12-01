@@ -1,0 +1,13 @@
+{
+  "probe_model": "gbdt",
+  "class_weight": "balanced",
+  "probe_auc": 0.8949665212032379,
+  "probe_pr_auc": 0.08134732451238938,
+  "probe_accuracy": 0.989821882951654,
+  "n_test": 2751,
+  "prevalence": 0.007961609772058021,
+  "staleness_window": null,
+  "staleness_us": 0,
+  "baseline_auc": 0.8429994336919953,
+  "baseline_pr_auc": 0.0860007465928898
+}

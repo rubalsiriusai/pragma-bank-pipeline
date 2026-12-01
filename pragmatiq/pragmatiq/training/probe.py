@@ -10,6 +10,12 @@ learned embedding better than a linear head; ``logistic`` stays selectable, and
 are reported — PR-AUC is the honest headline on the low-prevalence risk tasks. The
 raw-count baseline uses the *same* classifier, so the probe-vs-baseline gap reflects
 the representation, not the model class.
+
+``class_weight="balanced"`` reweights each class by ``n / (2 * n_class)`` when fitting
+both heads, so a rare positive class counts as much as the majority. It changes what
+the classifier optimizes (and therefore which users cross the 0.5 accuracy threshold);
+ROC-AUC and PR-AUC are rank metrics and usually move far less. The default ``None``
+fits unweighted.
 """
 
 from __future__ import annotations
@@ -188,29 +194,36 @@ class ProbeResult:
     prevalence: float
 
 
-def build_probe_classifier(model: str, seed: int, max_iter: int = 1000, C: float = 1.0
-                           ) -> tuple[Any, bool]:
+PROBE_CLASS_WEIGHTS = (None, "balanced")
+
+
+def build_probe_classifier(model: str, seed: int, max_iter: int = 1000, C: float = 1.0,
+                           class_weight: str | None = None) -> tuple[Any, bool]:
     """Return ``(estimator, needs_scaling)`` for a probe/baseline classifier.
 
     ``gbdt`` (default) is sklearn's ``HistGradientBoostingClassifier``; ``logistic``
     is ``LogisticRegression`` (lbfgs); ``lightgbm`` is also selectable. Tree models
     are scale-invariant, so only the linear model asks for standardization.
+    ``class_weight`` is ``None`` (unweighted) or ``"balanced"``; all three
+    classifiers accept it natively.
     """
+    if class_weight not in PROBE_CLASS_WEIGHTS:
+        raise ValueError(f"unknown class_weight {class_weight!r}; choose None or 'balanced'")
     if model == "gbdt":
         from sklearn.ensemble import HistGradientBoostingClassifier
 
-        return HistGradientBoostingClassifier(random_state=seed), False
+        return HistGradientBoostingClassifier(random_state=seed, class_weight=class_weight), False
     if model == "lightgbm":
         try:
             from lightgbm import LGBMClassifier
         except ImportError as exc:  # optional dependency, shipped in the [gbdt] extra
             from pragmatiq.core.errors import MissingExtraError
             raise MissingExtraError.for_extra("gbdt", "lightgbm") from exc
-        return LGBMClassifier(random_state=seed, verbosity=-1), False
+        return LGBMClassifier(random_state=seed, verbosity=-1, class_weight=class_weight), False
     if model == "logistic":
         from sklearn.linear_model import LogisticRegression
 
-        return LogisticRegression(max_iter=max_iter, C=C, solver="lbfgs"), True
+        return LogisticRegression(max_iter=max_iter, C=C, solver="lbfgs", class_weight=class_weight), True
     raise ValueError(f"unknown probe_model {model!r}; choose 'gbdt', 'logistic', or 'lightgbm'")
 
 
@@ -233,13 +246,18 @@ def _fit_score(clf: Any, needs_scaling: bool, Xtr: np.ndarray, ytr: np.ndarray,
 
 
 class EmbeddingProbe:
-    """Frozen-embedding probe; ``model`` selects gbdt (default) / logistic / lightgbm."""
+    """Frozen-embedding probe; ``model`` selects gbdt (default) / logistic / lightgbm.
 
-    def __init__(self, model: str = "gbdt", seed: int = 0, max_iter: int = 1000, C: float = 1.0) -> None:
+    ``class_weight`` is ``None`` (unweighted, default) or ``"balanced"``.
+    """
+
+    def __init__(self, model: str = "gbdt", seed: int = 0, max_iter: int = 1000, C: float = 1.0,
+                 class_weight: str | None = None) -> None:
         self.model = model
         self.seed = seed
         self.max_iter = max_iter
         self.C = C
+        self.class_weight = class_weight
 
     def run(
         self,
@@ -263,7 +281,8 @@ class EmbeddingProbe:
         y = np.asarray(ylist)
         Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=test_size, random_state=self.seed,
                                               stratify=y if len(np.unique(y)) > 1 else None)
-        clf, needs_scaling = build_probe_classifier(self.model, self.seed, self.max_iter, self.C)
+        clf, needs_scaling = build_probe_classifier(self.model, self.seed, self.max_iter, self.C,
+                                                    self.class_weight)
         auc, pr_auc, acc = _fit_score(clf, needs_scaling, Xtr, ytr, Xte, yte)
         return ProbeResult(auc=auc, pr_auc=pr_auc, accuracy=acc,
                            n_train=len(ytr), n_test=len(yte), prevalence=float(y.mean()))
@@ -274,15 +293,16 @@ class RawCountBaseline:
 
     Uses the same ``model`` as :class:`EmbeddingProbe` so the probe-vs-baseline gap
     isolates the representation (learned embedding vs hand-crafted counts), not the
-    classifier family.
+    classifier family. Pass the probe's ``class_weight`` too, for the same reason.
     """
 
     def __init__(self, seed: int = 0, model: str = "gbdt",
-                 max_iter: int = 1000, C: float = 1.0) -> None:
+                 max_iter: int = 1000, C: float = 1.0, class_weight: str | None = None) -> None:
         self.seed = seed
         self.model = model
         self.max_iter = max_iter
         self.C = C
+        self.class_weight = class_weight
 
     def features(self, dataset: ShardDataset, user_ids: list[str],
                  cutoffs: dict[str, int] | None = None) -> np.ndarray:
@@ -331,7 +351,8 @@ class RawCountBaseline:
         X = self.features(dataset, users, cutoffs=cutoffs)
         Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=test_size, random_state=self.seed,
                                               stratify=y if len(np.unique(y)) > 1 else None)
-        clf, needs_scaling = build_probe_classifier(self.model, self.seed, self.max_iter, self.C)
+        clf, needs_scaling = build_probe_classifier(self.model, self.seed, self.max_iter, self.C,
+                                                    self.class_weight)
         auc, pr_auc, acc = _fit_score(clf, needs_scaling, Xtr, ytr, Xte, yte)
         return ProbeResult(auc=auc, pr_auc=pr_auc, accuracy=acc,
                            n_train=len(ytr), n_test=len(yte), prevalence=float(y.mean()))

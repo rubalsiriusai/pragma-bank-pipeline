@@ -1,0 +1,19 @@
+{
+  "git_hash": "ac529f93ba175813997e2b6e303ddf1ab2ec2441",
+  "hardware": {
+    "cpu_count": 4,
+    "gpu": "NVIDIA A10G",
+    "gpu_count": 1,
+    "platform": "Linux-6.8.0-1069-aws-x86_64-with-glibc2.35"
+  },
+  "name": "bank_small_v2",
+  "seed": 0,
+  "tokenizer_hash": "aa7cdcc1f5320e3ed99960e24b8f52ba3c9c96efd8d3b84131c5dc1ea37c8d5a",
+  "versions": {
+    "cuda": "12.8",
+    "numpy": "2.5.5",
+    "pyarrow": "26.0.1",
+    "python": "3.12.16",
+    "torch": "2.11.0+cu128"
+  }
+}

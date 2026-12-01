@@ -86,7 +86,8 @@ GOLDEN_COMMAND_PARAMS: dict[str, list[str]] = {
     # 1.1.0: --show-config prints the resolved config without training
     "pretrain": ["shard_dir", "run_name", "model_size", "config", "runs_root", "resume", "wandb",
                  "show_config"],
-    "probe": ["shard_dir", "run", "label", "device", "probe_model", "seed", "staleness_window"],
+    "probe": ["shard_dir", "run", "label", "device", "probe_model", "seed", "staleness_window",
+              "class_weight"],
     "uplift": ["shard_dir", "run", "label", "device", "learner"],
     "finetune": ["shard_dir", "run", "label", "config", "device"],
     "embed": ["shard_dir", "run", "out", "device"],

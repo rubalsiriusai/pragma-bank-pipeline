@@ -1,0 +1,12 @@
+{
+  "probe_model": "gbdt",
+  "probe_auc": 0.9098904027449283,
+  "probe_pr_auc": 0.09193477609227983,
+  "probe_accuracy": 0.9920029080334424,
+  "n_test": 2751,
+  "prevalence": 0.007961609772058021,
+  "staleness_window": null,
+  "staleness_us": 0,
+  "baseline_auc": 0.8768280089276791,
+  "baseline_pr_auc": 0.06639745224957933
+}
