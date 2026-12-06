@@ -66,6 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help='continue a stopped run, reusing the tables it already staged')
     p.add_argument('--keep-work', action='store_true',
                    help='keep the staged partitions after a successful run')
+    _speed_flags(p)
 
     p = sub.add_parser('report', help='reconcile output and forecast the vocabulary')
     p.add_argument('out', type=str, help='the directory run wrote to')
@@ -80,8 +81,27 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--out', type=str, required=True)
     p.add_argument('--now', type=str, default=None)
     p.add_argument('--work-dir', type=str, default=None)
+    _speed_flags(p)
 
     return parser
+
+
+def _workers(value: str) -> int | str:
+    if value == 'auto':
+        return value
+    n = int(value)
+    if n < 1:
+        raise argparse.ArgumentTypeError('--workers must be 1 or more, or auto')
+    return n
+
+
+def _speed_flags(p: argparse.ArgumentParser) -> None:
+    """The parallelism flags; the output is byte-identical for every value."""
+    p.add_argument('--workers', type=_workers, default=1,
+                   help='processes that stage tables in pass 1: a number or auto (default 1)')
+    p.add_argument('--pipeline-depth', type=int, default=1,
+                   help='customer ranges pass 2 keeps in flight: read, build and write '
+                        'side by side (default 1 = one after another)')
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -120,7 +140,8 @@ def main(argv: list[str] | None = None) -> int:
                 device=args.device, now=args.now, skip_check=args.skip_check,
                 memory_fraction=args.memory_fraction,
                 gpu_memory_fraction=args.gpu_memory_fraction,
-                work_dir=args.work_dir, resume=args.resume, keep_work=args.keep_work)
+                work_dir=args.work_dir, resume=args.resume, keep_work=args.keep_work,
+                workers=args.workers, pipeline_depth=args.pipeline_depth)
         return 0
 
     if args.command == 'report':
@@ -133,7 +154,8 @@ def main(argv: list[str] | None = None) -> int:
                      connectors=args.connectors, device=args.device, now=args.now,
                      memory_fraction=args.memory_fraction,
                      gpu_memory_fraction=args.gpu_memory_fraction,
-                     work_dir=args.work_dir)
+                     work_dir=args.work_dir, workers=args.workers,
+                     pipeline_depth=args.pipeline_depth)
         return 0
 
     return 1

@@ -130,11 +130,14 @@ class FieldTally:
             capped = (kid, o) in self.capped
             distinct = DISTINCT_CAP + 1 if capped else len(self.values.get((kid, o), ()))
             treat, advice = _treatment(key, distinct, numeric_keys)
-            out.append(FieldPressure(key=key, source=self.source_by_ordinal[o], events=n,
-                                     distinct=distinct, treatment=treat, advice=advice,
-                                     distinct_capped=capped))
-        out.sort(key=lambda p: (-p.distinct, p.key, p.source))
-        return out
+            out.append((o, FieldPressure(key=key, source=self.source_by_ordinal[o], events=n,
+                                         distinct=distinct, treatment=treat, advice=advice,
+                                         distinct_capped=capped)))
+        # two tables of one source can share a field name (currency in txn_event
+        # and product_snapshot): the table ordinal breaks that tie, so the order
+        # never depends on which range happened to see a field first
+        out.sort(key=lambda op: (-op[1].distinct, op[1].key, op[1].source, op[0]))
+        return [p for _o, p in out]
 
 
 def _treatment(key: str, distinct: int, numeric_keys: set[str]) -> tuple[str, str]:

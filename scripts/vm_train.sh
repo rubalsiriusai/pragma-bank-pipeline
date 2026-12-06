@@ -16,6 +16,10 @@
 #   N_WORKERS        tokenizer processes             (default: half the CPU cores)
 #   NOW              intake clock; must be after the data's last event (default 2028-10-13)
 #   EVAL_TS          label eval point                (default 2027-10-01)
+#   INTAKE_WORKERS   intake pass-1 processes, a number or auto       (default auto)
+#   INTAKE_DEPTH     intake pass-2 ranges in flight; 1 = serial      (default 3)
+#                    (the output is byte-identical for every value; set both to 1
+#                    for the old serial run, e.g. to time a baseline)
 #   TOK              tokenized output folder         (default outputs/tok)
 #   RUNS             training runs root              (default outputs/runs)
 #   VALIDATION       shard validation report folder  (default outputs/validation)
@@ -40,6 +44,8 @@ CORES="$(nproc 2>/dev/null || echo 2)"
 N_WORKERS="${N_WORKERS:-$(( CORES > 1 ? CORES / 2 : 1 ))}"
 NOW="${NOW:-2028-10-13}"
 EVAL_TS="${EVAL_TS:-2027-10-01}"
+INTAKE_WORKERS="${INTAKE_WORKERS:-auto}"
+INTAKE_DEPTH="${INTAKE_DEPTH:-3}"
 
 RAW=data/raw
 PROCESSED=data/processed
@@ -64,7 +70,8 @@ if [ ! -f "$PROCESSED/events.parquet" ]; then
       --now "$NOW" --out outputs/intake_check
   stage "1. intake: raw tables -> events.parquet + profiles.parquet"
   fluxtra-intake --device auto run "$RAW" --mapping configs/intake_mapping.yaml \
-      --out "$PROCESSED" --now "$NOW" --work-dir outputs/intake_work
+      --out "$PROCESSED" --now "$NOW" --work-dir outputs/intake_work \
+      --workers "$INTAKE_WORKERS" --pipeline-depth "$INTAKE_DEPTH"
 else
   stage "1. intake: skipped ($PROCESSED/events.parquet exists)"
 fi

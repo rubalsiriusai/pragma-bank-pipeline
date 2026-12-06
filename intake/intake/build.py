@@ -12,6 +12,9 @@ Ranges follow customer order, so the files come out sorted by customer id.
 
 from __future__ import annotations
 
+import os
+import queue
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -86,6 +89,30 @@ class BuildStats:
     peak_rss: int = 0
     over_cap: int = 0
     seconds: float = 0.0
+    depth: int = 1
+    # seconds per part: read, compute, to_events, tally, write_events, profiles,
+    # learn; with the pipeline on, also the time each stage waited on a queue
+    timings: dict[str, float] = field(default_factory=dict)
+
+
+class Timings:
+    """Seconds per named part, safe to add to from several threads."""
+
+    def __init__(self) -> None:
+        self.totals: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def add(self, part: str, seconds: float) -> None:
+        with self._lock:
+            self.totals[part] = self.totals.get(part, 0.0) + seconds
+
+
+def _fail_point(stage: str, count: int) -> None:
+    """Test hook: FLUXTRA_INTAKE_FAIL_AT=<stage>:<n> raises at the n-th range of
+    that stage, so tests can prove a failure anywhere stops cleanly."""
+    spec = os.environ.get("FLUXTRA_INTAKE_FAIL_AT", "")
+    if spec and spec == f"{stage}:{count}":
+        raise RuntimeError(f"injected failure at {spec}")
 
 
 # ---------------------------------------------------------------- output files
@@ -150,12 +177,18 @@ class RangePlanner:
     """
 
     def __init__(self, cost_by_code: np.ndarray, n_partitions: int,
-                 budget: Budget, engine: Engine):
+                 budget: Budget, engine: Engine, depth: int = 1):
         self.prefix = np.concatenate(([0], np.cumsum(cost_by_code, dtype=np.int64)))
         self.n_customers = len(cost_by_code)
         self.n_partitions = n_partitions
         self.budget = budget
         self.engine = engine
+        # with the pipeline on, up to `depth` ranges share the RAM at once (one
+        # being read, one built, one written), so each gets 1/depth of it. The
+        # GPU only ever holds the one range being built, so its share is not split.
+        self.depth = max(int(depth), 1)
+        # the reader thread plans while the writer thread learns
+        self.lock = threading.RLock()
         # measured against a floor, with the same three safety rules as the
         # pass 1 batch sizer (see stage.BatchSizer): lowest size between
         # ranges, no-growth readings ignored, at most GROWTH times bigger
@@ -167,14 +200,20 @@ class RangePlanner:
     def units(self, lo: int, hi: int) -> int:
         return int(self.prefix[hi] - self.prefix[lo])
 
+    def ram_units(self) -> float:
+        """How many units of cost fit in all the RAM this pass may use."""
+        with self.lock:
+            return max(self.budget.ram_cap - self.floor, 0) * RAM_SHARE / self.ram_bytes
+
     def target(self) -> float:
         """How many units of cost the next range may hold."""
-        ram = max(self.budget.ram_cap - self.floor, 0) * RAM_SHARE / self.ram_bytes
-        if self.engine.is_gpu and self.budget.gpu_cap:
-            ram = min(ram, self.budget.gpu_cap * GPU_SHARE / self.gpu_bytes)
-        # the first range is a probe; after that, grow a step at a time
-        step = ram / 4 if not self.last_units else self.last_units * GROWTH
-        return max(min(ram, step, MAX_UNITS_PER_RANGE), 1.0)
+        with self.lock:
+            ram = self.ram_units() / self.depth
+            if self.engine.is_gpu and self.budget.gpu_cap:
+                ram = min(ram, self.budget.gpu_cap * GPU_SHARE / self.gpu_bytes)
+            # the first range is a probe; after that, grow a step at a time
+            step = ram / 4 if not self.last_units else self.last_units * GROWTH
+            return max(min(ram, step, MAX_UNITS_PER_RANGE), 1.0)
 
     def part_of(self, code: int) -> int:
         return code * self.n_partitions // self.n_customers
@@ -182,6 +221,9 @@ class RangePlanner:
     def next_range(self, lo: int) -> int:
         """The end (exclusive) of the range that starts at code ``lo``."""
         target = self.target()
+        return self._cut(lo, target)
+
+    def _cut(self, lo: int, target: float) -> int:
         p = self.part_of(lo)
         first = first_code(p, self.n_customers, self.n_partitions)
 
@@ -201,43 +243,78 @@ class RangePlanner:
         hi = int(np.searchsorted(self.prefix, self.prefix[lo] + target, side="right")) - 1
         return min(max(hi, lo + 1), limit)
 
-    def learn(self, lo: int, hi: int, peak: int, where: str) -> None:
+    def learn(self, lo: int, hi: int, peak: int, where: str,
+              units_in_flight: int | None = None) -> None:
+        """Update bytes-per-unit from a finished range.
+
+        ``units_in_flight`` is the most units held at once while this range was
+        alive. With the pipeline on, the peak covers every range in flight, not
+        just this one, so it is divided by all of them.
+        """
         units = self.units(lo, hi)
         if units <= 0:
             return
-        self.last_units = units
-        self.floor = min(self.floor, process_rss())
-        used = peak - self.floor
-        if used <= 0:
-            return
-        seen = max(used / units * 1.2, MIN_BYTES)
-        if seen > self.ram_bytes:
-            # a heavier range takes effect at once, whatever ran it
-            self.ram_bytes = seen
-        elif where == "cpu":
-            # only a CPU run may ease the estimate down: it is the fallback
-            self.ram_bytes = 0.8 * self.ram_bytes + 0.2 * seen
+        with self.lock:
+            self.last_units = units
+            self.floor = min(self.floor, process_rss())
+            used = peak - self.floor
+            if used <= 0:
+                return
+            seen = max(used / max(units_in_flight or units, units) * 1.2, MIN_BYTES)
+            if seen > self.ram_bytes:
+                # a heavier range takes effect at once, whatever ran it
+                self.ram_bytes = seen
+            elif where == "cpu":
+                # only a CPU run may ease the estimate down: it is the fallback
+                self.ram_bytes = 0.8 * self.ram_bytes + 0.2 * seen
 
     def gpu_too_small(self) -> None:
         """The GPU ran out of memory: plan smaller ranges for it from now on."""
-        self.gpu_bytes *= 1.5
+        with self.lock:
+            self.gpu_bytes *= 1.5
 
 
 # ---------------------------------------------------------------- reading a range
 
-def _read_range(folder: Path, parts: range, lo: int, hi: int,
-                aligned: bool) -> pl.DataFrame | None:
-    frames = []
-    for p in parts:
-        df = read_partition(folder, p)
-        if df is not None and df.height:
-            frames.append(df)
-    if not frames:
-        return None
-    df = pl.concat(frames, how="vertical", rechunk=False)
-    if not aligned:
-        df = df.filter((pl.col("code") >= lo) & (pl.col("code") < hi))
-    return df
+class RangeReader:
+    """Read one range's staged rows, table by table.
+
+    Ranges do not always end on a partition boundary, and then the next range
+    starts inside the same partition. Re-reading it from disk was measured at
+    about 6 reads per partition on the laptop, so the last partition of each
+    table is kept until the next range has used it. Rows are still filtered to
+    [lo, hi), so the output does not change.
+    """
+
+    def __init__(self, stage_dir: Path, n_customers: int, n_partitions: int):
+        self.stage_dir = stage_dir
+        self.n_customers = n_customers
+        self.n_partitions = n_partitions
+        self.cache: dict[str, tuple[int, pl.DataFrame | None]] = {}
+
+    def read(self, plan: TablePlan, parts: range, lo: int, hi: int,
+             aligned: bool) -> pl.DataFrame | None:
+        folder = self.stage_dir / plan.name
+        frames, last = [], None
+        for p in parts:
+            hit = self.cache.get(plan.name)
+            df = hit[1] if hit is not None and hit[0] == p else \
+                read_partition(folder, p, plan.chunks)
+            last = df
+            if df is not None and df.height:
+                frames.append(df)
+        # keep the last partition only if the next range will start inside it
+        end = first_code(parts[-1] + 1, self.n_customers, self.n_partitions)
+        if hi < end:
+            self.cache[plan.name] = (parts[-1], last)
+        else:
+            self.cache.pop(plan.name, None)
+        if not frames:
+            return None
+        df = pl.concat(frames, how="vertical", rechunk=False)
+        if not aligned:
+            df = df.filter((pl.col("code") >= lo) & (pl.col("code") < hi))
+        return df
 
 
 # ---------------------------------------------------------------- events
@@ -472,15 +549,368 @@ def _profile_tables(masters: list[tuple[TablePlan, pl.DataFrame]], event_codes: 
 
 
 # ---------------------------------------------------------------- the whole pass
+#
+# Each range goes through three stages:
+#
+#   read     its staged rows from disk                         (reader)
+#   compute  melt, diff, sort - on the GPU when there is one   (main thread)
+#   write    group into events, count, write; build profiles   (writer)
+#
+# With --pipeline-depth 1 the three run one after another in the main thread,
+# exactly as before. With depth N > 1 the reader and the writer get a thread
+# each, joined by FIFO queues, so while range k is on the GPU, range k+1 is
+# being read and range k-1 written. FIFO keeps customer order, so the files
+# come out byte-identical to the one-thread run.
+
+@dataclass
+class RangeWork:
+    """One range, read from disk and ready to build."""
+
+    lo: int
+    hi: int
+    label: str
+    units: int
+    frames: list[tuple[TablePlan, pl.DataFrame]]
+    masters: list[tuple[TablePlan, pl.DataFrame]]
+    no_fields: dict[int, int]
+    slot: "_Slot | None" = None
+
+
+@dataclass
+class Built:
+    """One range after the melt-diff-sort, ready to write."""
+
+    work: RangeWork
+    long: pl.DataFrame | None
+    where: str
+
+
+class _Slot:
+    """The memory one range saw while it was alive (read -> written)."""
+
+    def __init__(self, rss: int, units_in_flight: int):
+        self.peak = rss
+        self.units_in_flight = units_in_flight
+
+
+class _Flight:
+    """Ranges between "admitted for reading" and "written".
+
+    The reader may admit a new range only while everything in flight, plus the
+    new one, fits in the RAM this pass may use - or when nothing is in flight,
+    so the pass always makes progress. One sampler thread follows the process
+    RSS and records, for every range in flight, the highest RSS and the most
+    units held at once during its life, which is what RangePlanner.learn needs.
+    """
+
+    def __init__(self, stop: threading.Event, interval: float = 0.02):
+        self.units = 0
+        self.slots: list[_Slot] = []
+        self.cond = threading.Condition()
+        self.stop = stop
+        self.interval = interval
+        self._thread = threading.Thread(target=self._watch, name="intake-rss", daemon=True)
+        self._done = threading.Event()
+        self._thread.start()
+
+    def _watch(self) -> None:
+        while not self._done.is_set():
+            rss = process_rss()
+            with self.cond:
+                for s in self.slots:
+                    if rss > s.peak:
+                        s.peak = rss
+            time.sleep(self.interval)
+
+    def admit(self, units: int, limit: float) -> _Slot:
+        with self.cond:
+            while self.units and self.units + units > limit:
+                if self.stop.is_set():
+                    raise _Stopped()
+                self.cond.wait(0.1)
+            self.units += units
+            slot = _Slot(process_rss(), self.units)
+            for s in self.slots:
+                s.units_in_flight = max(s.units_in_flight, self.units)
+            self.slots.append(slot)
+            return slot
+
+    def release(self, slot: _Slot, units: int) -> None:
+        with self.cond:
+            slot.peak = max(slot.peak, process_rss())
+            self.slots.remove(slot)
+            self.units -= units
+            self.cond.notify_all()
+
+    def close(self) -> None:
+        self._done.set()
+        self._thread.join()
+
+
+class _Stopped(Exception):
+    """Another stage failed; this one stops quietly."""
+
+
+@dataclass
+class _Pass:
+    """Everything the three stages share. Each field has one owner thread."""
+
+    event_plans: list[TablePlan]
+    master_plans: list[TablePlan]
+    n_customers: int
+    n_partitions: int
+    key_dtype: object
+    now: datetime
+    engine: Engine
+    budget: Budget
+    customer_ids: pa.Array
+    names: pa.Array
+    sources: pa.Array
+    planner: RangePlanner                 # shared, has its own lock
+    reader: RangeReader                   # reader thread
+    events_out: RowGroupWriter            # writer thread
+    profiles_out: RowGroupWriter          # writer thread
+    tally: FieldTally                     # writer thread
+    stats: BuildStats                     # writer thread
+    events_per_customer: np.ndarray       # writer thread
+    timings: Timings
+    counts: dict[str, int] = field(default_factory=lambda: {"read": 0, "compute": 0,
+                                                            "write": 0})
+    written_to: int = 0                   # writer: the next range must start here
+
+
+def _read_stage(ctx: _Pass, lo: int, flight: _Flight | None) -> RangeWork:
+    """Cut the next range and read its staged rows."""
+    ctx.counts["read"] += 1
+    _fail_point("reader", ctx.counts["read"])
+    planner = ctx.planner
+    hi = planner.next_range(lo)
+    units = planner.units(lo, hi)
+    slot = flight.admit(units, planner.ram_units()) if flight is not None else None
+    t0 = time.perf_counter()
+    parts = range(planner.part_of(lo), planner.part_of(hi - 1) + 1)
+    aligned = (lo == first_code(parts[0], ctx.n_customers, ctx.n_partitions)
+               and hi == first_code(parts[-1] + 1, ctx.n_customers, ctx.n_partitions))
+    label = "customers %s-%s" % (format(lo, ","), format(hi - 1, ","))
+
+    frames, no_fields = [], {}
+    for plan in ctx.event_plans:
+        df = ctx.reader.read(plan, parts, lo, hi, aligned)
+        if df is None:
+            continue
+        # rows whose every field is empty make no event; count them
+        if plan.staged:
+            empty = df.select(~pl.any_horizontal(
+                [pl.col(c).is_not_null() for c in plan.staged])).to_series().sum()
+            no_fields[plan.ordinal] = int(empty)
+        frames.append((plan, df))
+
+    masters = []
+    for plan in ctx.master_plans:
+        df = ctx.reader.read(plan, parts, lo, hi, aligned)
+        if df is not None:
+            masters.append((plan, df))
+    ctx.timings.add("read", time.perf_counter() - t0)
+    return RangeWork(lo=lo, hi=hi, label=label, units=units, frames=frames,
+                     masters=masters, no_fields=no_fields, slot=slot)
+
+
+def _compute_stage(ctx: _Pass, work: RangeWork) -> Built:
+    """The melt-diff-sort for one range, on the GPU when there is one."""
+    ctx.counts["compute"] += 1
+    _fail_point("compute", ctx.counts["compute"])
+    t0 = time.perf_counter()
+    long, where = None, "cpu"
+    if work.frames:
+        lf = _events_plan(work.frames, ctx.key_dtype, ctx.engine, ctx.planner, work.label)
+        long, where = _run_step(lf, ctx.engine, ctx.planner, work.label, "events")
+    work.frames = []          # the staged frames are no longer needed
+    ctx.timings.add("compute", time.perf_counter() - t0)
+    return Built(work=work, long=long, where=where)
+
+
+def _write_stage(ctx: _Pass, built: Built) -> None:
+    """Group into events, count, write; then the same customers' profiles."""
+    ctx.counts["write"] += 1
+    _fail_point("writer", ctx.counts["write"])
+    work, stats, timings = built.work, ctx.stats, ctx.timings
+    lo, hi = work.lo, work.hi
+    if lo != ctx.written_to:
+        raise RuntimeError(f"ranges out of order: got {lo}, expected {ctx.written_to}")
+    for o, n in work.no_fields.items():
+        stats.no_fields_by_table[o] = stats.no_fields_by_table.get(o, 0) + n
+
+    per_customer = np.zeros(hi - lo, dtype=np.int64)
+    long = built.long
+    if long is not None:
+        for a, b in _event_pieces(long):
+            piece = long.slice(a, b - a)
+            t0 = time.perf_counter()
+            events, event_codes, ordinals = _to_events(piece, ctx.customer_ids,
+                                                       ctx.names, ctx.sources)
+            t1 = time.perf_counter()
+            ctx.tally.add(piece, ordinals_per_pair=(piece.get_column("uid").to_numpy()
+                                                    >> UID_SHIFT))
+            t2 = time.perf_counter()
+            ctx.events_out.add(events)
+            t3 = time.perf_counter()
+            stats.events_written += events.num_rows
+            # every code in a range lies in [lo, hi): one bincount replaces
+            # np.add.at and np.unique
+            per_customer += np.bincount(event_codes - lo, minlength=hi - lo)
+            for o, n in zip(*np.unique(ordinals, return_counts=True)):
+                stats.events_by_table[int(o)] = stats.events_by_table.get(int(o), 0) + int(n)
+            timings.add("to_events", t1 - t0)
+            timings.add("tally", t2 - t1)
+            timings.add("write_events", t3 - t2)
+            del piece, events
+        built.long = None
+        del long
+    ctx.events_per_customer[lo:hi] += per_customer
+
+    t0 = time.perf_counter()
+    event_codes = np.flatnonzero(per_customer).astype(np.int64) + lo
+    for profiles in _profile_tables(work.masters, event_codes, ctx.customer_ids, ctx.now):
+        ctx.profiles_out.add(profiles)
+        stats.profiles_written += profiles.num_rows
+    work.masters = []
+    timings.add("profiles", time.perf_counter() - t0)
+    stats.ranges += 1
+    ctx.written_to = hi
+
+
+def _learn(ctx: _Pass, work: RangeWork, peak: int, where: str,
+           units_in_flight: int | None) -> None:
+    t0 = time.perf_counter()
+    ctx.planner.learn(work.lo, work.hi, peak, where, units_in_flight)
+    stats = ctx.stats
+    stats.peak_rss = max(stats.peak_rss, peak)
+    if peak > ctx.budget.ram_cap:
+        stats.over_cap += 1
+        print("    %s went over the RAM cap (%.1f GB > %.1f GB); later ranges shrink"
+              % (work.label, peak / 2**30, ctx.budget.ram_cap / 2**30))
+    ctx.timings.add("learn", time.perf_counter() - t0)
+
+
+def _run_serial(ctx: _Pass) -> None:
+    """--pipeline-depth 1: read, compute, write, one range at a time."""
+    lo = 0
+    while lo < ctx.n_customers:
+        with PeakMemory() as mem:
+            work = _read_stage(ctx, lo, None)
+            built = _compute_stage(ctx, work)
+            _write_stage(ctx, built)
+        _learn(ctx, work, mem.peak, built.where, None)
+        lo = work.hi
+
+
+def _put(q: queue.Queue, item, stop: threading.Event, timings: Timings, wait: str) -> None:
+    t0 = time.perf_counter()
+    while True:
+        if stop.is_set():
+            raise _Stopped()
+        try:
+            q.put(item, timeout=0.1)
+            break
+        except queue.Full:
+            continue
+    timings.add(wait, time.perf_counter() - t0)
+
+
+def _get(q: queue.Queue, stop: threading.Event, timings: Timings, wait: str):
+    t0 = time.perf_counter()
+    while True:
+        if stop.is_set():
+            raise _Stopped()
+        try:
+            item = q.get(timeout=0.1)
+            break
+        except queue.Empty:
+            continue
+    timings.add(wait, time.perf_counter() - t0)
+    return item
+
+
+_DONE = object()
+
+
+def _run_pipelined(ctx: _Pass, depth: int) -> None:
+    """--pipeline-depth N > 1: reader thread -> main thread -> writer thread."""
+    stop = threading.Event()
+    failures: list[BaseException] = []
+    to_compute: queue.Queue = queue.Queue(maxsize=max(depth - 1, 1))
+    to_write: queue.Queue = queue.Queue(maxsize=max(depth - 1, 1))
+    flight = _Flight(stop)
+
+    def guarded(fn):
+        def body():
+            try:
+                fn()
+            except _Stopped:
+                pass
+            except BaseException as exc:  # noqa: BLE001 - recorded, re-raised by main
+                failures.append(exc)
+                stop.set()
+        return body
+
+    def reader():
+        lo = 0
+        while lo < ctx.n_customers:
+            work = _read_stage(ctx, lo, flight)
+            _put(to_compute, work, stop, ctx.timings, "wait_reader_put")
+            lo = work.hi
+        _put(to_compute, _DONE, stop, ctx.timings, "wait_reader_put")
+
+    def writer():
+        while True:
+            built = _get(to_write, stop, ctx.timings, "wait_writer_get")
+            if built is _DONE:
+                return
+            work = built.work
+            try:
+                _write_stage(ctx, built)
+            finally:
+                flight.release(work.slot, work.units)
+            _learn(ctx, work, work.slot.peak, built.where, work.slot.units_in_flight)
+
+    threads = [threading.Thread(target=guarded(reader), name="intake-reader", daemon=True),
+               threading.Thread(target=guarded(writer), name="intake-writer", daemon=True)]
+    for t in threads:
+        t.start()
+    try:
+        while True:
+            work = _get(to_compute, stop, ctx.timings, "wait_compute_get")
+            if work is _DONE:
+                _put(to_write, _DONE, stop, ctx.timings, "wait_compute_put")
+                break
+            built = _compute_stage(ctx, work)
+            _put(to_write, built, stop, ctx.timings, "wait_compute_put")
+    except _Stopped:
+        pass
+    except BaseException as exc:  # noqa: BLE001 - re-raised below, after the threads stop
+        failures.append(exc)
+        stop.set()
+    finally:
+        for t in threads:
+            t.join()
+        flight.close()
+    if failures:
+        raise failures[0]
+
 
 def build(event_plans: list[TablePlan], master_plans: list[TablePlan],
           stage_dir: Path, customers: Customers, n_partitions: int,
           cost_by_code: np.ndarray, key_names: list[str], key_dtype,
           now: datetime, engine: Engine, budget: Budget,
           events_path: Path, profiles_path: Path,
-          tally: FieldTally) -> BuildStats:
-    """Run pass 2 over every customer range and write both contract files."""
-    stats = BuildStats()
+          tally: FieldTally, depth: int = 1) -> BuildStats:
+    """Run pass 2 over every customer range and write both contract files.
+
+    ``depth`` is how many ranges may be in flight at once (read, built and
+    written side by side); 1 runs everything in the main thread.
+    """
+    depth = max(int(depth), 1)
+    stats = BuildStats(depth=depth)
     t_start = time.time()
     n_customers = customers.count
 
@@ -501,83 +931,26 @@ def build(event_plans: list[TablePlan], master_plans: list[TablePlan],
 
     events_out = RowGroupWriter(events_path, EVENTS_SCHEMA)
     profiles_out = RowGroupWriter(profiles_path, PROFILES_SCHEMA)
-    planner = RangePlanner(cost_by_code, n_partitions, budget, engine)
-    events_per_customer = np.zeros(n_customers, dtype=np.int64)
-
+    ctx = _Pass(event_plans=event_plans, master_plans=master_plans, n_customers=n_customers,
+                n_partitions=n_partitions, key_dtype=key_dtype, now=now, engine=engine,
+                budget=budget, customer_ids=customer_ids, names=names, sources=sources,
+                planner=RangePlanner(cost_by_code, n_partitions, budget, engine, depth),
+                reader=RangeReader(stage_dir, n_customers, n_partitions),
+                events_out=events_out, profiles_out=profiles_out, tally=tally, stats=stats,
+                events_per_customer=np.zeros(n_customers, dtype=np.int64), timings=Timings())
     try:
-        lo = 0
-        while lo < n_customers:
-            hi = planner.next_range(lo)
-            parts = range(planner.part_of(lo), planner.part_of(hi - 1) + 1)
-            aligned = (lo == first_code(parts[0], n_customers, n_partitions)
-                       and hi == first_code(parts[-1] + 1, n_customers, n_partitions))
-            label = "customers %s-%s" % (format(lo, ","), format(hi - 1, ","))
-            where = "cpu"
-
-            with PeakMemory() as mem:
-                # read this range's staged rows, table by table
-                frames = []
-                for plan in event_plans:
-                    df = _read_range(stage_dir / plan.name, parts, lo, hi, aligned)
-                    if df is None:
-                        continue
-                    # rows whose every field is empty make no event; count them
-                    if plan.staged:
-                        empty = df.select(~pl.any_horizontal(
-                            [pl.col(c).is_not_null() for c in plan.staged])).to_series().sum()
-                        stats.no_fields_by_table[plan.ordinal] = \
-                            stats.no_fields_by_table.get(plan.ordinal, 0) + int(empty)
-                    frames.append((plan, df))
-
-                masters = []
-                for plan in master_plans:
-                    df = _read_range(stage_dir / plan.name, parts, lo, hi, aligned)
-                    if df is not None:
-                        masters.append((plan, df))
-
-                # melt, diff, sort and group into events, a piece at a time
-                range_codes = []
-                if frames:
-                    lf = _events_plan(frames, key_dtype, engine, planner, label)
-                    long, where = _run_step(lf, engine, planner, label, "events")
-                    del frames, lf
-                    for a, b in _event_pieces(long):
-                        piece = long.slice(a, b - a)
-                        events, event_codes, ordinals = _to_events(piece, customer_ids,
-                                                                   names, sources)
-                        tally.add(piece, ordinals_per_pair=(piece.get_column("uid").to_numpy()
-                                                            >> UID_SHIFT))
-                        events_out.add(events)
-                        stats.events_written += events.num_rows
-                        np.add.at(events_per_customer, event_codes, 1)
-                        range_codes.append(np.unique(event_codes))
-                        for o, n in zip(*np.unique(ordinals, return_counts=True)):
-                            stats.events_by_table[int(o)] = \
-                                stats.events_by_table.get(int(o), 0) + int(n)
-                        del piece, events
-                    del long
-
-                # and the same customers' profiles
-                event_codes = (np.unique(np.concatenate(range_codes)) if range_codes
-                               else np.empty(0, np.int64))
-                for profiles in _profile_tables(masters, event_codes, customer_ids, now):
-                    profiles_out.add(profiles)
-                    stats.profiles_written += profiles.num_rows
-                del masters
-
-            planner.learn(lo, hi, mem.peak, where)
-            stats.peak_rss = max(stats.peak_rss, mem.peak)
-            if mem.peak > budget.ram_cap:
-                stats.over_cap += 1
-                print("    %s went over the RAM cap (%.1f GB > %.1f GB); later ranges shrink"
-                      % (label, mem.peak / 2**30, budget.ram_cap / 2**30))
-            stats.ranges += 1
-            lo = hi
+        if depth == 1:
+            _run_serial(ctx)
+        else:
+            _run_pipelined(ctx, depth)
     finally:
+        t0 = time.perf_counter()
         events_out.close()
         profiles_out.close()
+        ctx.timings.add("write_events", time.perf_counter() - t0)
 
-    stats.customers_with_events = int(np.count_nonzero(events_per_customer))
-    tally.events_per_customer = events_per_customer
+    stats.customers_with_events = int(np.count_nonzero(ctx.events_per_customer))
+    tally.events_per_customer = ctx.events_per_customer
     stats.seconds = time.time() - t_start
+    stats.timings = {k: round(v, 3) for k, v in sorted(ctx.timings.totals.items())}
     return stats

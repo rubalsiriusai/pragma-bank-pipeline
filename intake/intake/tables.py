@@ -13,7 +13,7 @@ Reading row groups ourselves keeps memory flat no matter how big the table is.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import polars as pl
@@ -38,10 +38,24 @@ class TableFiles:
     file_bytes: int            # compressed size on disk
     raw_bytes: int             # uncompressed size, from the footers
     schema: dict               # column -> polars dtype
+    # rows in each row group of each file, from the footers
+    rg_rows: list[list[int]] = field(default_factory=list)
+    # a chunk of the table: (file index, first row group, end row group) pieces,
+    # and the global row number of its first row. None = the whole table.
+    select: list[tuple[int, int, int]] | None = None
+    start_offset: int = 0
+    same_schema: bool = True   # every file has the same columns and types
 
     @property
     def raw_bytes_per_row(self) -> float:
         return self.raw_bytes / self.rows if self.rows else 0.0
+
+    def pieces(self) -> list[tuple[int, int, int]]:
+        """(file index, first row group, end row group) to read, in order."""
+        if self.select is not None:
+            return self.select
+        return [(i, 0, len(groups)) for i, groups in enumerate(self.rg_rows)] if self.rg_rows \
+            else [(i, 0, -1) for i in range(len(self.files))]
 
 
 def table_paths(source_dir: str | Path, name: str) -> list[Path]:
@@ -70,15 +84,62 @@ def open_table(source_dir: str | Path, name: str) -> TableFiles:
     """Footer-only facts about a table: no data is read."""
     files = table_paths(source_dir, name)
     rows, raw = 0, 0
+    rg_rows: list[list[int]] = []
+    schemas = set()
     for path in files:
-        md = pq.ParquetFile(path).metadata
+        pf = pq.ParquetFile(path)
+        md = pf.metadata
         rows += md.num_rows
+        rg_rows.append([md.row_group(i).num_rows for i in range(md.num_row_groups)])
         for i in range(md.num_row_groups):
             raw += md.row_group(i).total_byte_size
+        schemas.add(str(pf.schema_arrow))
     schema = dict(pl.scan_parquet([str(p) for p in files]).collect_schema())
     return TableFiles(name=name, files=files, rows=rows,
                       file_bytes=sum(p.stat().st_size for p in files),
-                      raw_bytes=raw, schema=schema)
+                      raw_bytes=raw, schema=schema, rg_rows=rg_rows,
+                      same_schema=len(schemas) <= 1)
+
+
+def chunk_table(table: TableFiles, k: int) -> list[TableFiles]:
+    """Split a table into at most ``k`` contiguous chunks of about equal rows.
+
+    Chunks are cut on row-group boundaries, in file order, so reading them one
+    after another gives exactly the rows of the whole table in the same order,
+    and each chunk knows the global row number its first row has. A table
+    whose files differ in columns or types is never split.
+    """
+    units = [(fi, g, n) for fi, groups in enumerate(table.rg_rows)
+             for g, n in enumerate(groups) if n]
+    if k <= 1 or len(units) <= 1 or not table.same_schema or not table.rows:
+        return [table]
+    k = min(k, len(units))
+    chunks, cur, cur_rows, done_rows = [], [], 0, 0
+    for j, (fi, g, n) in enumerate(units):
+        cur.append((fi, g, n))
+        cur_rows += n
+        left_units = len(units) - j - 1
+        left_chunks = k - len(chunks) - 1
+        boundary = (done_rows + cur_rows) >= (len(chunks) + 1) * table.rows / k
+        if left_chunks and (boundary or left_units == left_chunks):
+            chunks.append((cur, done_rows, cur_rows))
+            done_rows += cur_rows
+            cur, cur_rows = [], 0
+    if cur:
+        chunks.append((cur, done_rows, cur_rows))
+
+    out = []
+    for units_in, start, n_rows in chunks:
+        select: list[tuple[int, int, int]] = []
+        for fi, g, _n in units_in:
+            if select and select[-1][0] == fi and select[-1][2] == g:
+                select[-1] = (fi, select[-1][1], g + 1)
+            else:
+                select.append((fi, g, g + 1))
+        out.append(replace(table, rows=n_rows, select=select, start_offset=start,
+                           raw_bytes=int(table.raw_bytes * n_rows / table.rows),
+                           file_bytes=int(table.file_bytes * n_rows / table.rows)))
+    return out
 
 
 # ---------------------------------------------------------------- bounded reading
@@ -98,20 +159,22 @@ def iter_batches(table: TableFiles, columns: list[str],
     """
     next_size = batch_rows if callable(batch_rows) else (lambda: batch_rows)
     want = max(int(next_size()), 1)
-    offset = 0
+    offset = table.start_offset
     pending: list[pl.DataFrame] = []
     pending_rows = 0
 
-    for path in table.files:
-        pf = pq.ParquetFile(path, pre_buffer=False, buffer_size=READ_BUFFER)
+    for fi, g_lo, g_hi in table.pieces():
+        pf = pq.ParquetFile(table.files[fi], pre_buffer=False, buffer_size=READ_BUFFER)
         if pf.metadata.num_rows == 0:
             continue
+        groups = None if g_hi < 0 or (g_lo == 0 and g_hi == pf.metadata.num_row_groups) \
+            else list(range(g_lo, g_hi))
         # a part may lack a column another part has; read what is there and
         # let the missing ones come back as nulls of the right type
         present = [c for c in columns if c in pf.schema_arrow.names]
 
         # never read a piece bigger than the batch being asked for
-        for piece in _pieces(pf, present, min(READ_ROWS, want)):
+        for piece in _pieces(pf, present, min(READ_ROWS, want), groups):
             pending.append(_frame(piece, table, columns))
             pending_rows += piece.height if isinstance(piece, pl.DataFrame) else piece.num_rows
 
@@ -131,8 +194,10 @@ def iter_batches(table: TableFiles, columns: list[str],
         yield pl.concat(pending, how="vertical_relaxed", rechunk=False), offset
 
 
-def _pieces(pf: pq.ParquetFile, present: list[str], piece_rows: int):
-    """Small pieces of one file, holding only the columns it has.
+def _pieces(pf: pq.ParquetFile, present: list[str], piece_rows: int,
+            groups: list[int] | None = None):
+    """Small pieces of one file (or of some of its row groups), holding only
+    the columns it has.
 
     A file holding none of the wanted columns still has rows, and they still
     count: pyarrow would hand back empty batches and those rows would vanish,
@@ -140,9 +205,11 @@ def _pieces(pf: pq.ParquetFile, present: list[str], piece_rows: int):
     count from the footer instead.
     """
     if present:
-        yield from pf.iter_batches(batch_size=piece_rows, columns=present, use_threads=True)
+        yield from pf.iter_batches(batch_size=piece_rows, columns=present, use_threads=True,
+                                   row_groups=groups)
         return
-    left = pf.metadata.num_rows
+    md = pf.metadata
+    left = md.num_rows if groups is None else sum(md.row_group(g).num_rows for g in groups)
     while left > 0:
         n = min(left, piece_rows)
         # one placeholder column carries the row count; _frame drops it

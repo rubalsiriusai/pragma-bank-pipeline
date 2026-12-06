@@ -75,6 +75,7 @@ class TablePlan:
     lifelong: list[str] = field(default_factory=list)  # masters: milestone columns
     enrich: list[tuple[TableMap, list[str]]] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)   # columns whose type cannot be a field
+    chunks: int = 1     # how many pass-1 chunks wrote each partition (part-P-c0..c{k-1})
 
     @property
     def name(self) -> str:
@@ -100,6 +101,22 @@ class TableStage:
     batches: int = 0
     seconds: float = 0.0
     peak_rss: int = 0
+    # seconds per part of the work: setup, read, clean, account, write, close
+    timings: dict[str, float] = field(default_factory=dict)
+    chunks: int = 1     # pass-1 chunks this table was staged in
+
+    def merge(self, other: "TableStage") -> None:
+        """Add one more chunk's counts (chunks are merged in chunk order)."""
+        self.staged += other.staged
+        for reason, n in other.dropped.items():
+            self.dropped[reason] = self.dropped.get(reason, 0) + n
+        self.batches += other.batches
+        self.peak_rss = max(self.peak_rss, other.peak_rss)
+        for part, s in other.timings.items():
+            self.timed(part, s)
+
+    def timed(self, part: str, seconds: float) -> None:
+        self.timings[part] = self.timings.get(part, 0.0) + seconds
 
 
 # ---------------------------------------------------------------- partition files
@@ -111,12 +128,15 @@ class PartitionWriter:
     Polars. lz4 keeps the files small at almost no CPU cost.
     """
 
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, schema: pa.Schema | None = None, chunk: int = 0):
         self.folder = folder
         self.folder.mkdir(parents=True, exist_ok=True)
         codec = "lz4" if pa.Codec.is_available("lz4") else None
         self.options = ipc.IpcWriteOptions(compression=codec)
-        self.schema: pa.Schema | None = None
+        # fixed up front (stage_schema), so every chunk of a table writes the
+        # same schema and pass 2 can join them strictly
+        self.schema: pa.Schema | None = schema
+        self.chunk = chunk
         self.open: dict[int, tuple] = {}
 
     def write(self, part: int, table: pa.Table) -> None:
@@ -125,7 +145,7 @@ class PartitionWriter:
         elif not table.schema.equals(self.schema):
             table = table.cast(self.schema)
         if part not in self.open:
-            sink = pa.OSFile(str(self.folder / f"part-{part:05d}.arrows"), "wb")
+            sink = pa.OSFile(str(self.folder / partition_file(part, self.chunk)), "wb")
             self.open[part] = (sink, ipc.new_stream(sink, self.schema, options=self.options))
         self.open[part][1].write_table(table)
 
@@ -146,12 +166,47 @@ def first_code(part: int, n_customers: int, n_partitions: int) -> int:
     return -(-part * n_customers // n_partitions)
 
 
-def read_partition(folder: Path, part: int) -> pl.DataFrame | None:
-    """One staged partition of one table, or None when it holds no rows."""
-    path = folder / f"part-{part:05d}.arrows"
-    if not path.exists():
+def partition_file(part: int, chunk: int) -> str:
+    """The file chunk ``chunk`` of pass 1 writes partition ``part`` to."""
+    return f"part-{part:05d}-c{chunk:03d}.arrows"
+
+
+def read_partition(folder: Path, part: int, chunks: int = 1) -> pl.DataFrame | None:
+    """One staged partition of one table, or None when it holds no rows.
+
+    Pass 1 may have staged a table in ``chunks`` pieces of consecutive rows,
+    each writing its own file per partition. Reading them in chunk order gives
+    the rows in the same order a single pass would have written them. Exactly
+    c000..c{chunks-1} are read (from stage.json), so a stale file from an
+    earlier, differently chunked run can never sneak in.
+    """
+    frames = []
+    for c in range(chunks):
+        path = folder / partition_file(part, c)
+        if path.exists():
+            frames.append(pl.read_ipc_stream(path))
+    if not frames:
         return None
-    return pl.read_ipc_stream(path)
+    return frames[0] if len(frames) == 1 else pl.concat(frames, how="vertical", rechunk=False)
+
+
+def stage_schema(plan: TablePlan) -> pa.Schema:
+    """The Arrow schema every staged file of this table is written with."""
+    t = plan.tmap
+    ts = pa.timestamp("us")
+    if plan.kind == "event":
+        cols = [("code", pa.uint32()), ("ts", ts), ("uid", pa.int64())]
+        if plan.is_snapshot:
+            cols.append(("_subject", pa.large_string()))
+    else:
+        cols = [("code", pa.uint32()), ("_row", pa.int64())]
+        if t.latest_by:
+            cols.append(("_latest", ts))
+        if t.as_of:
+            cols.append(("_as_of", ts))
+        cols += [(f"l{i}", ts) for i in range(len(plan.lifelong))]
+    cols += [(c, pa.large_string()) for c in plan.staged]
+    return pa.schema(cols)
 
 
 # ---------------------------------------------------------------- batch sizing
@@ -216,8 +271,10 @@ def _account(kept: pl.DataFrame, pairs: pl.Expr, rows_by_code: np.ndarray,
     """Add this batch's rows and field values to the per-customer totals."""
     per = kept.group_by("code").agg(pl.len().alias("rows"), pairs.sum().alias("pairs"))
     codes = per.get_column("code").to_numpy().astype(np.int64)
-    np.add.at(rows_by_code, codes, per.get_column("rows").to_numpy())
-    np.add.at(pairs_by_code, codes, per.get_column("pairs").to_numpy())
+    # group_by gives each code once, so plain fancy-index adds are exact (and far
+    # faster than np.add.at, which exists for repeated indices)
+    rows_by_code[codes] += per.get_column("rows").to_numpy()
+    pairs_by_code[codes] += per.get_column("pairs").to_numpy()
 
 
 def _write_partitions(kept: pl.DataFrame, writer: PartitionWriter,
@@ -308,8 +365,10 @@ def _master_stage_frame(kept: pl.DataFrame, plan: TablePlan,
 
 def stage_table(plan: TablePlan, mapping: Mapping, tables: dict[str, TableFiles],
                 customers: Customers, n_partitions: int, now: datetime,
-                budget: Budget, folder: Path) -> tuple[TableStage, np.ndarray, np.ndarray]:
-    """Run pass 1 for one table into ``folder``.
+                budget: Budget, folder: Path,
+                chunk: int = 0) -> tuple[TableStage, np.ndarray, np.ndarray]:
+    """Run pass 1 for one table (or one chunk of it, see tables.chunk_table)
+    into ``folder``.
 
     Returns the counts, plus how many rows and field values each customer
     got - pass 2 sizes its batches from those.
@@ -324,6 +383,7 @@ def stage_table(plan: TablePlan, mapping: Mapping, tables: dict[str, TableFiles]
     rows_by_code = np.zeros(n_customers, dtype=np.int64)
     pairs_by_code = np.zeros(n_customers, dtype=np.int64)
     t_start = time.time()
+    t_setup = time.perf_counter()
 
     # small lookups that every batch joins against
     lookup_frame = customers.frame().rename({"_id": "__id", "code": "__code"})
@@ -351,19 +411,30 @@ def stage_table(plan: TablePlan, mapping: Mapping, tables: dict[str, TableFiles]
         pairs = (pl.sum_horizontal([pl.col(c).is_not_null().cast(pl.Int64) for c in named])
                  if named else pl.lit(0, dtype=pl.Int64))
 
-    writer = PartitionWriter(folder)
+    writer = PartitionWriter(folder, stage_schema(plan), chunk)
     sizer = BatchSizer(budget, table)
+    stage.timed("setup", time.perf_counter() - t_setup)
     try:
         for slice_index in range(n_slices):
             lookup = None
             if t.shape == "child_of_event":
+                t0 = time.perf_counter()
                 key = t.resolve_entity_via["key"]
                 lookup = parent_lookup(tables[parent_map.name], parent_map, key, customers,
                                        PROBE_ROWS, n_slices, slice_index)
                 lookup = lookup.rename({"_key": "__key", "code": "__code"})
+                stage.timed("setup", time.perf_counter() - t0)
 
-            for df, offset in iter_batches(table, columns, sizer.next):
+            batches = iter_batches(table, columns, sizer.next)
+            while True:
+                t0 = time.perf_counter()
+                try:
+                    df, offset = next(batches)
+                except StopIteration:
+                    break
+                stage.timed("read", time.perf_counter() - t0)
                 with PeakMemory() as mem:
+                    t0 = time.perf_counter()
                     df = df.with_columns((pl.int_range(pl.len(), dtype=pl.Int64) + offset)
                                          .alias("__row"))
 
@@ -403,8 +474,13 @@ def stage_table(plan: TablePlan, mapping: Mapping, tables: dict[str, TableFiles]
                         staged = _event_stage_frame(kept, plan)
                     else:
                         staged = _master_stage_frame(kept, plan, mapping)
+                    t1 = time.perf_counter()
+                    stage.timed("clean", t1 - t0)
                     _account(staged, pairs, rows_by_code, pairs_by_code)
+                    t2 = time.perf_counter()
+                    stage.timed("account", t2 - t1)
                     _write_partitions(staged, writer, n_customers, n_partitions)
+                    stage.timed("write", time.perf_counter() - t2)
                     stage.staged += staged.height
                     stage.batches += 1
                     batch_rows = df.height
@@ -413,7 +489,9 @@ def stage_table(plan: TablePlan, mapping: Mapping, tables: dict[str, TableFiles]
                 sizer.learn(batch_rows, mem.peak)
                 stage.peak_rss = max(stage.peak_rss, mem.peak)
     finally:
+        t0 = time.perf_counter()
         writer.close()
+        stage.timed("close", time.perf_counter() - t0)
 
     stage.seconds = time.time() - t_start
     return stage, rows_by_code, pairs_by_code
@@ -427,7 +505,8 @@ def save_table(folder: Path, stage: TableStage, rows_by_code: np.ndarray,
     np.save(folder / "rows_by_code.npy", rows_by_code)
     np.save(folder / "pairs_by_code.npy", pairs_by_code)
     doc = {"rows_read": stage.rows_read, "staged": stage.staged, "dropped": stage.dropped,
-           "batches": stage.batches, "seconds": stage.seconds, "peak_rss": stage.peak_rss}
+           "batches": stage.batches, "seconds": stage.seconds, "peak_rss": stage.peak_rss,
+           "timings": stage.timings, "chunks": stage.chunks}
     (folder / "stage.json").write_text(json.dumps(doc, indent=2), encoding="utf-8")
 
 
@@ -439,7 +518,8 @@ def load_table(folder: Path) -> tuple[TableStage, np.ndarray, np.ndarray] | None
     doc = json.loads(meta.read_text(encoding="utf-8"))
     stage = TableStage(rows_read=doc["rows_read"], staged=doc["staged"],
                        dropped=doc["dropped"], batches=doc["batches"],
-                       seconds=doc["seconds"], peak_rss=doc["peak_rss"])
+                       seconds=doc["seconds"], peak_rss=doc["peak_rss"],
+                       timings=doc.get("timings", {}), chunks=doc.get("chunks", 1))
     return (stage, np.load(folder / "rows_by_code.npy"),
             np.load(folder / "pairs_by_code.npy"))
 
@@ -451,12 +531,69 @@ def stage_into(plan: TablePlan, final: Path, **kw) -> tuple[TableStage, np.ndarr
     so a half-written table can never be mistaken for a finished one.
     """
     tmp = final.with_name(final.name + ".tmp")
-    shutil.rmtree(tmp, ignore_errors=True)
+    remove_tree(tmp)
     stage, rows_by_code, pairs_by_code = stage_table(plan, folder=tmp, **kw)
     save_table(tmp, stage, rows_by_code, pairs_by_code)
-    shutil.rmtree(final, ignore_errors=True)
+    remove_tree(final)
     move_into_place(tmp, final)
     return stage, rows_by_code, pairs_by_code
+
+
+def remove_tree(path: Path, attempts: int = 8) -> None:
+    """Delete a folder, retrying briefly when Windows still holds a file in it,
+    and fail loudly if it cannot be removed - a half-deleted staging folder
+    must never be written into again."""
+    for attempt in range(attempts):
+        shutil.rmtree(path, ignore_errors=True)
+        if not path.exists():
+            return
+        time.sleep(0.1 * (attempt + 1))
+    raise OSError(f"could not remove {path}; close any program using it and rerun")
+
+
+# ---------------------------------------------------------------- pass 1 workers
+#
+# A worker process stages one chunk (a run of consecutive row groups) of one
+# table into the table's .tmp folder, under file names carrying the chunk
+# number. The parent merges a table's chunks, in chunk order, once all of
+# them are done, then moves the folder into place - the same as stage_into.
+
+_WORKER: dict = {}
+
+
+def worker_init(customers_path: str, threads: int) -> None:
+    """Runs once in each pass-1 worker process."""
+    import signal
+    try:   # the parent handles Ctrl-C and stops the pool itself
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+    except (ValueError, OSError):
+        pass
+    pa.set_cpu_count(max(threads, 1))
+    pa.set_io_thread_count(max(threads, 1))
+    _WORKER["customers"] = Customers(ids=pl.read_parquet(customers_path).get_column("_id"))
+
+
+def fail_point_pass1(seq: int) -> None:
+    """Test hook: FLUXTRA_INTAKE_FAIL_AT=pass1:<n> fails the n-th staging job."""
+    if os.environ.get("FLUXTRA_INTAKE_FAIL_AT") == f"pass1:{seq}":
+        raise RuntimeError(f"injected failure at pass1:{seq}")
+
+
+def stage_chunk(plan: TablePlan, chunk: int, folder: str, mapping: Mapping,
+                tables: dict[str, TableFiles], n_partitions: int, now: datetime,
+                budget: Budget, seq: int = 0) -> tuple[str, int, TableStage]:
+    """Stage one chunk in a worker; its per-customer totals go to a file."""
+    fail_point_pass1(seq)
+    out = Path(folder)
+    stage, rows_by_code, pairs_by_code = stage_table(
+        plan, mapping, tables, _WORKER["customers"], n_partitions, now, budget, out, chunk)
+    np.savez(out / f"chunk-{chunk:03d}.npz", rows=rows_by_code, pairs=pairs_by_code)
+    return plan.name, chunk, stage
+
+
+def load_chunk(folder: Path, chunk: int) -> tuple[np.ndarray, np.ndarray]:
+    with np.load(folder / f"chunk-{chunk:03d}.npz") as z:
+        return z["rows"], z["pairs"]
 
 
 def move_into_place(tmp: Path, final: Path, attempts: int = 8) -> None:

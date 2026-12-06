@@ -159,12 +159,16 @@ def run(source: str, mapping_path: str | Path, out: str | Path,
         now: str | None = None, skip_check: bool = False,
         memory_fraction: float | None = None, gpu_memory_fraction: float | None = None,
         work_dir: str | Path | None = None, resume: bool = False,
-        keep_work: bool = False) -> Stats:
+        keep_work: bool = False, workers: int | str = 1,
+        pipeline_depth: int = 1) -> Stats:
     """Transform a client's tables into events.parquet and profiles.parquet.
 
     ``memory_fraction`` and ``gpu_memory_fraction`` cap how much of the free
     RAM and GPU memory the run may plan to use (0.85 by default). ``resume``
     continues a run that stopped, reusing the tables it had already staged.
+    ``workers`` (a number or "auto") stages tables in parallel processes, and
+    ``pipeline_depth`` overlaps reading, building and writing customer ranges;
+    neither changes a single byte of the output.
     """
     mapping = load_mapping(mapping_path)
     src = resolve(source, _sources(connectors))
@@ -189,7 +193,8 @@ def run(source: str, mapping_path: str | Path, out: str | Path,
 
         clock = _now(now) if now else None
         stats = _run_transform(mapping, path, out_local, engine, now=clock, budget=budget,
-                               work_dir=work_dir, resume=resume, keep_work=keep_work)
+                               work_dir=work_dir, resume=resume, keep_work=keep_work,
+                               workers=workers, pipeline_depth=pipeline_depth)
 
     print_stats(stats)
     return stats
@@ -251,7 +256,8 @@ def pipeline(source: str, mapping_path: str | Path, out: str | Path,
              connectors: str | Path | None = None, device: str = "auto",
              now: str | None = None, memory_fraction: float | None = None,
              gpu_memory_fraction: float | None = None,
-             work_dir: str | Path | None = None) -> dict[str, Any]:
+             work_dir: str | Path | None = None, workers: int | str = 1,
+             pipeline_depth: int = 1) -> dict[str, Any]:
     """check, run and report in one call - the usual onboarding sequence."""
     checked = check(source, mapping_path, connectors, device, out=out, now=now,
                     memory_fraction=memory_fraction)
@@ -265,6 +271,6 @@ def pipeline(source: str, mapping_path: str | Path, out: str | Path,
 
     stats = run(source, mapping_path, out, connectors, device, now=now, skip_check=True,
                 memory_fraction=memory_fraction, gpu_memory_fraction=gpu_memory_fraction,
-                work_dir=work_dir)
+                work_dir=work_dir, workers=workers, pipeline_depth=pipeline_depth)
     rep = output_report(out, sum(stats.rows_read.values()), device, mapping_path)
     return {"readiness": readiness, "stats": stats, "report": rep}
