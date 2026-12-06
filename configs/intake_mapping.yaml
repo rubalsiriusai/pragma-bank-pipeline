@@ -7,8 +7,8 @@
 #     they are near-unique strings that flood the tokenizer vocabulary, and some of them
 #     (posted / settlement / disposition times) are only known AFTER the event time.
 #   * Outcome columns that would leak the probe labels into the static profile are dropped
-#     (customer_is_active, relationship_close_date): profiles are not cut at the label
-#     eval point the way events are.
+#     (customer_is_active, relationship_close_date, kyc_status, is_cust_stat_clr_y_n):
+#     profiles are not cut at the label eval point the way events are.
 #   * The data runs to 2028-09-30, so the pipeline pins intake's clock (`--now 2028-10-13`).
 #     Otherwise drop_future_events would discard every event after today's date.
 client: bank
@@ -29,6 +29,10 @@ tables:
       drop:
       - customer_is_active          # label leakage (churn)
       - relationship_close_date     # label leakage (churn)
+      # Undated end-of-data values the model would see when predicting the past.
+      # Evidence: experiments/FEATURE_SELECTION.md (06_profile_leak_checks.py).
+      - kyc_status                  # label leakage: closing an account sets it to EXPIRED
+      - is_cust_stat_clr_y_n        # precaution: cannot show it was known on the label date
 
   # ------------------------------------------------------------------ transactions
   txn_event:

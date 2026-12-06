@@ -6,6 +6,8 @@
 /runs/
 *.parquet
 *.lmdb
+# experiment printouts hold real customer ids and values
+/experiments/output/
 
 # Real-customer test fixture: rebuilt locally with scripts/build_test_fixture.py
 /pragmatiq/tests/fixtures/real_sample/
