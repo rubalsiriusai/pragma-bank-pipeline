@@ -36,6 +36,7 @@ from intake.mapping import load_mapping
 from pragmatiq.core.schema import EVENTS_SCHEMA, PROFILES_SCHEMA, SOURCES
 
 ROOT = Path(__file__).resolve().parents[1]
+RAW_DIR = ROOT / "data/raw"          # --raw overrides
 RESULTS: list[tuple[str, bool, str]] = []
 
 
@@ -45,7 +46,7 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 
 
 def raw(table: str) -> pl.LazyFrame:
-    return pl.scan_parquet(str(ROOT / "data/raw" / table / "*.parquet"))
+    return pl.scan_parquet(str(RAW_DIR / table / "*.parquet"))
 
 
 def as_text(df: pl.DataFrame) -> pl.DataFrame:
@@ -228,10 +229,18 @@ def main() -> int:
     ap.add_argument("--samples", type=int, default=30, help="raw rows to round-trip per table")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--now", default="2028-10-13", help="the clock intake ran with")
+    ap.add_argument("--raw", type=Path, default=ROOT / "data/raw",
+                    help="the raw tables intake read (default data/raw)")
+    ap.add_argument("--processed", type=Path, default=ROOT / "data/processed",
+                    help="the folder intake wrote (default data/processed)")
+    ap.add_argument("--no-labels", action="store_true",
+                    help="skip the label checks (an intake output folder has no labels)")
     args = ap.parse_args()
+    global RAW_DIR
+    RAW_DIR = args.raw
     mapping = load_mapping(ROOT / "configs/intake_mapping.yaml")
-    events = ROOT / "data/processed/events.parquet"
-    profiles = ROOT / "data/processed/profiles.parquet"
+    events = args.processed / "events.parquet"
+    profiles = args.processed / "profiles.parquet"
 
     print("\n1. contract, every row (streaming)")
     s = scan_events(events)
@@ -275,7 +284,8 @@ def main() -> int:
 
     print("\n7. labels")
     prof_ids = set(pl.read_parquet(profiles, columns=["user_id"])["user_id"].to_list())
-    for path in sorted((ROOT / "data/processed/labels").glob("*.parquet")):
+    labels = [] if args.no_labels else sorted((args.processed / "labels").glob("*.parquet"))
+    for path in labels:
         lab = pl.read_parquet(path)
         check(f"labels/{path.name}: users exist in profiles, one eval_ts, labels 0/1",
               set(lab["user_id"].to_list()) <= prof_ids and lab["eval_ts"].n_unique() == 1
