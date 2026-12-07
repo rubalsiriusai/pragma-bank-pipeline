@@ -167,7 +167,7 @@ def round_trip(mapping, events: Path, table: str, n: int, seed: int) -> tuple[in
         want = {t.fields.rename.get(k, k): v for k, v in want.items()}
         uid, ts = sample[t.entity][i], expected_ts[i]
         cands = ev.filter((pl.col("user_id") == uid) & (pl.col("ts") == ts))["fields"].to_list()
-        got = [{k: v for k, v in c.items() if v is not None} for c in cands]  # polars: map -> dict
+        got = [{e["key"]: e["value"] for e in c if e["value"] is not None} for c in cands]  # polars: map -> list of {key, value}
         if any(g == want for g in got):
             ok += 1
         elif len(problems) < 3:
@@ -193,7 +193,7 @@ def check_profiles(mapping, profiles: Path, n: int, seed: int) -> None:
           len(ids) == len(set(ids)) and set(ids) == raw_ids,
           f"{len(set(ids)):,} profiles vs {len(raw_ids):,} raw customers")
 
-    keys = {k for row in prof["attributes"].to_list() for k in row}
+    keys = {e["key"] for row in prof["attributes"].to_list() for e in row}
     leaked = sorted(keys & set(master.fields.drop))
     check("profiles: dropped (leakage) columns are absent", not leaked, f"found {leaked}" if leaked else
           f"absent: {', '.join(master.fields.drop)}")
@@ -208,7 +208,7 @@ def check_profiles(mapping, profiles: Path, n: int, seed: int) -> None:
     for i in range(rows.height):
         uid = rows[master.entity][i]
         p = by_id[uid]
-        got_attr = {k: v for k, v in p["attributes"].items() if v is not None}
+        got_attr = {e["key"]: e["value"] for e in p["attributes"] if e["value"] is not None}
         want_attr = {k: v for k, v in text.row(i, named=True).items() if v is not None}
         got_life = {d["key"]: d["ts"] for d in p["lifelong"]}
         want_life = {}
