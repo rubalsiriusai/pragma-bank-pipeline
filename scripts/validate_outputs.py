@@ -147,8 +147,8 @@ def round_trip(mapping, events: Path, table: str, n: int, seed: int) -> tuple[in
     schema = lf.collect_schema()
     kept = [c for c in t.fields.resolve(list(schema), t.reserved_columns())
             if not isinstance(schema[c], (pl.List, pl.Struct))]
-    sample = (lf.filter(pl.col(t.entity).is_not_null()).collect()
-              .sample(n, seed=seed))
+    rows = lf.filter(pl.col(t.entity).is_not_null()).collect()
+    sample = rows.sample(min(n, rows.height), seed=seed)
     # enrichment: dimension tables joined into this one
     for dim in mapping.by_shape("dimension"):
         if dim.action == "enrich" and dim.enrich_into == table:

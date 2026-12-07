@@ -60,6 +60,15 @@ uv pip install --python .venv/bin/python -e "pragmatiq[train]" -e intake
 # headless run of notebooks/foundation_model_data_pipeline_validation.ipynb (vm_train.sh step 4b)
 uv pip install --python .venv/bin/python "pandas>=2.0" nbconvert ipykernel
 
+# ---- intake's GPU engine (cudf-polars). Without it intake quietly runs on the CPU.
+# Optional: if the install fails, intake still works on the CPU with the same output.
+echo "installing intake's GPU engine (cudf-polars) ..."
+if uv pip install --python .venv/bin/python -e "intake[gpu]"; then
+  .venv/bin/fluxtra-intake --device cuda doctor || true
+else
+  echo "WARNING: cudf-polars did not install; intake will run on the CPU (same output, slower)." >&2
+fi
+
 # ---- flash-attn: pragmatiq's fast padding-free attention kernel (optional)
 # Its PyPI package is source-only. Its setup first tries to download a prebuilt wheel
 # matching this torch / CUDA / Python; FLASH_ATTENTION_SKIP_CUDA_BUILD stops it from

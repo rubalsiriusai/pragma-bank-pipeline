@@ -16,7 +16,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-gpu = ["cudf-polars-cu12"]
+# nvidia-ml-py provides pynvml, which intake uses to find the GPU and its memory
+gpu = ["cudf-polars-cu12", "nvidia-ml-py"]
 
 [project.scripts]
 fluxtra-intake = "intake.cli:main"

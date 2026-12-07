@@ -89,6 +89,12 @@ def main() -> int:
         print("WARNING: outputs differ - timings below compare different work\n")
 
     keys = list(dict.fromkeys(list(before["rows"]) + list(after["rows"])))
+    if before["setup"]["workers"] != after["setup"]["workers"]:
+        # serial runs time each table alone; parallel runs record when each table
+        # finished, queueing included, so per-table rows would not compare like for like
+        keys = [k for k in keys if not k.startswith("  pass 1 ")]
+        print("(per-table pass 1 rows hidden: the runs used different --workers, "
+              "so only the pass 1 wall time compares)\n")
     print(f"{'part':38} {'before s':>10} {'after s':>10} {'speed-up':>9}")
     for k in keys:
         a, b = before["rows"].get(k), after["rows"].get(k)
