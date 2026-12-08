@@ -1,0 +1,14 @@
+THROUGHPUT: fm_medium pretraining on one NVIDIA A10G
+  flash-attn vs SDPA, compared over steps 1-980
+
+                                              SDPA    flash-attn   flash vs SDPA
+steady-state tokens/s (median)              38,631        45,321           1.17x
+peak-window tokens/s (90th pct)             43,230        45,698           1.06x
+seconds per 262,656 tokens                    6.80          5.80          1.00 s saved
+peak GPU memory (GB)                         12.06          8.88           -3.17
+GPU utilisation, mean %                        n/a          83.5
+CPU utilisation, 4 cores, mean %               n/a          26.6
+
+tokens/s = tokens_per_sec_window: event tokens actually processed in the last 10 steps / their wall time.
+Steps carry different token counts (micro-batches are cut at the eval date; tokenizers differ),
+so time is expressed per 262,656 tokens (one full step budget, 6,912 x 38), not per step.

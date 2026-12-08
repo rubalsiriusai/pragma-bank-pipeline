@@ -1,0 +1,619 @@
+
+=== [2026-12-07 06:08:03] machine ===
+commit: 27cf2ce
+cores:  4
+NVIDIA A10G, 23028 MiB, 595.112.07
+
+=== [2026-12-07 06:08:03] gpu check (fluxtra-intake doctor) ===
+
+  engine        cuda  (cudf-polars)
+  gpu           NVIDIA A10G
+  reason        CUDA device and cudf-polars both present
+  ram           15.4 GB total, 13.3 GB free  (/proc/meminfo)
+  ram cap       11.4 GB  (85% of free)
+  gpu memory    22.5 GB total, 22.1 GB free
+  gpu cap       18.8 GB  (85% of free)
+  cpu cores     4
+  disk          35.3 GB free at /home/rubal.gajbhiye/intake-bench/pragma-bank-pipeline
+  python        3.12.16
+  polars        1.44.2
+  pyarrow       26.0.1
+  cudf-polars   26.10.02
+
+  gpu self-test PASSED - events step: gpu; snapshots step: gpu
+
+=== [2026-12-07 06:08:04] cpu_serial: --device cpu --workers 1 --pipeline-depth 1 ===
+
+  engine        cpu  (polars)
+  reason        asked for cpu
+  ram           15.4 GB total, 13.3 GB free  (/proc/meminfo)
+  ram cap       11.4 GB  (85% of free)
+  gpu memory    22.5 GB total, 22.1 GB free
+  gpu cap       18.8 GB  (85% of free)
+  cpu cores     4
+  source        data/raw
+  mapping       configs/intake_mapping.yaml
+  out           outputs/intake_bench/cpu_serial
+  disk          35.3 GB free, source tables 0.6 GB on disk
+  customers     10,000  (1.5s)
+  partitions    35
+
+  pass 1: staging tables into customer partitions
+    customer_profile                   10,000 rows       0.1s  peak   0.2 GB  dropped 0
+    txn_event                      10,890,458 rows      13.8s  peak   4.9 GB  dropped 0
+    product_snapshot                  285,532 rows       0.4s  peak   4.1 GB  dropped 0
+    product_event                     360,976 rows       0.2s  peak   2.9 GB  dropped 0
+    session                           847,108 rows       0.5s  peak   2.5 GB  dropped 0
+    interaction_event              17,413,914 rows       8.8s  peak   3.5 GB  dropped 0
+    customer_snapshot                  57,762 rows       0.1s  peak   2.6 GB  dropped 0
+    fraud_case                          2,171 rows       0.0s  peak   2.6 GB  dropped 0
+    fraud_case_snapshot                 4,606 rows       0.1s  peak   2.4 GB  dropped 0
+    collections_case                      610 rows       0.0s  peak   2.4 GB  dropped 0
+    collections_case_snapshot           4,394 rows       0.1s  peak   2.4 GB  dropped 0
+    pass 1 took 24.1s (1 worker)
+
+  pass 2: building events and profiles
+    customers 0-249 snapshots              26,115 rows     0.02s  [cpu]
+    customers 0-249                     6,266,021 rows     0.72s  [cpu]
+    customers 250-285 snapshots             3,904 rows     0.01s  [cpu]
+    customers 250-285                     942,121 rows     0.10s  [cpu]
+    customers 286-434 snapshots            15,786 rows     0.01s  [cpu]
+    customers 286-434                   3,749,859 rows     0.42s  [cpu]
+    customers 435-571 snapshots            14,669 rows     0.01s  [cpu]
+    customers 435-571                   3,302,676 rows     0.33s  [cpu]
+    customers 572-857 snapshots            31,537 rows     0.02s  [cpu]
+    customers 572-857                   7,574,427 rows     0.86s  [cpu]
+    customers 858-1,428 snapshots          59,825 rows     0.04s  [cpu]
+    customers 858-1,428                13,566,087 rows     1.56s  [cpu]
+    customers 1,429-1,999 snapshots        60,774 rows     0.04s  [cpu]
+    customers 1,429-1,999              14,054,503 rows     1.63s  [cpu]
+    customers 2,000-2,857 snapshots        90,695 rows     0.06s  [cpu]
+    customers 2,000-2,857              21,452,392 rows     2.49s  [cpu]
+    customers 2,858-3,714 snapshots        91,472 rows     0.06s  [cpu]
+    customers 2,858-3,714              21,754,373 rows     2.50s  [cpu]
+    customers 3,715-4,571 snapshots        96,679 rows     0.06s  [cpu]
+    customers 3,715-4,571              22,248,065 rows     2.59s  [cpu]
+    customers 4,572-5,714 snapshots       124,004 rows     0.08s  [cpu]
+    customers 4,572-5,714              29,152,319 rows     3.41s  [cpu]
+    customers 5,715-6,857 snapshots       123,560 rows     0.08s  [cpu]
+    customers 5,715-6,857              28,782,155 rows     3.32s  [cpu]
+    customers 6,858-8,285 snapshots       154,107 rows     0.10s  [cpu]
+    customers 6,858-8,285              35,036,428 rows     4.10s  [cpu]
+    customers 8,286-9,714 snapshots       155,147 rows     0.10s  [cpu]
+    customers 8,286-9,714              35,793,585 rows     4.15s  [cpu]
+    customers 9,715-9,999 snapshots        31,802 rows     0.02s  [cpu]
+    customers 9,715-9,999               7,360,490 rows     0.79s  [cpu]
+    pass 2 took 156.5s (15 ranges, pipeline depth 1)
+
+  table                             rows in       events  dropped
+  txn_event                      10,890,458   10,890,458  -
+  product_snapshot                  285,532      249,205  unchanged since the previous snapshot 36,327
+  product_event                     360,976      360,976  -
+  session                           847,108      847,108  -
+  interaction_event              17,413,914   17,413,914  -
+  customer_snapshot                  57,762       55,004  unchanged since the previous snapshot 2,758
+  fraud_case                          2,171        2,171  -
+  fraud_case_snapshot                 4,606        4,606  -
+  collections_case                      610          610  -
+  collections_case_snapshot           4,394        4,394  -
+  customer_profile                   10,000            0  -
+
+  events written        29,828,446
+  profiles written          10,000
+  partitions                    35
+  customer ranges               15
+  steps on gpu / cpu         0 / 30
+  peak memory                 5.0 GB
+  elapsed                    182.1s
+
+cpu_serial finished in 183 s (log: outputs/intake_bench/cpu_serial.log)
+
+=== [2026-12-07 06:11:07] cpu_parallel: --device cpu --workers auto --pipeline-depth 3 ===
+
+  engine        cpu  (polars)
+  reason        asked for cpu
+  ram           15.4 GB total, 13.3 GB free  (/proc/meminfo)
+  ram cap       11.4 GB  (85% of free)
+  gpu memory    22.5 GB total, 22.1 GB free
+  gpu cap       18.8 GB  (85% of free)
+  cpu cores     4
+  source        data/raw
+  mapping       configs/intake_mapping.yaml
+  out           outputs/intake_bench/cpu_parallel
+  disk          34.8 GB free, source tables 0.6 GB on disk
+  customers     10,000  (1.5s)
+  partitions    35
+
+  pass 1: staging tables into customer partitions
+    4 worker processes, 17 chunks, 2.8 GB RAM each, 1 threads each
+    interaction_event              17,413,914 rows       5.7s  peak   1.1 GB  dropped 0  (4 chunks)
+    product_event                     360,976 rows      13.9s  peak   1.3 GB  dropped 0
+    session                           847,108 rows      14.9s  peak   1.3 GB  dropped 0
+    product_snapshot                  285,532 rows      14.9s  peak   0.9 GB  dropped 0
+    customer_profile                   10,000 rows      15.0s  peak   0.6 GB  dropped 0
+    fraud_case_snapshot                 4,606 rows      15.1s  peak   0.6 GB  dropped 0
+    customer_snapshot                  57,762 rows      15.1s  peak   0.6 GB  dropped 0
+    fraud_case                          2,171 rows      15.1s  peak   0.6 GB  dropped 0
+    collections_case_snapshot           4,394 rows      15.1s  peak   0.6 GB  dropped 0
+    collections_case                      610 rows      15.2s  peak   0.6 GB  dropped 0
+    txn_event                      10,890,458 rows      16.9s  peak   2.2 GB  dropped 0  (4 chunks)
+    pass 1 took 17.0s (4 workers)
+
+  pass 2: building events and profiles
+    customers 0-90 snapshots               10,116 rows     0.01s  [cpu]
+    customers 0-90                      2,402,732 rows     0.32s  [cpu]
+    customers 91-187 snapshots              9,666 rows     0.01s  [cpu]
+    customers 91-187                    2,393,951 rows     0.34s  [cpu]
+    customers 188-285 snapshots            10,237 rows     0.01s  [cpu]
+    customers 188-285                   2,411,459 rows     0.35s  [cpu]
+    customers 286-382 snapshots            10,224 rows     0.02s  [cpu]
+    customers 286-382                   2,416,605 rows     0.38s  [cpu]
+    customers 383-482 snapshots            10,587 rows     0.02s  [cpu]
+    customers 383-482                   2,407,420 rows     0.29s  [cpu]
+    customers 483-571 snapshots             9,644 rows     0.02s  [cpu]
+    customers 483-571                   2,228,510 rows     0.33s  [cpu]
+    customers 572-669 snapshots            10,362 rows     0.01s  [cpu]
+    customers 572-669                   2,418,635 rows     0.36s  [cpu]
+    customers 670-857 snapshots            21,175 rows     0.03s  [cpu]
+    customers 670-857                   5,155,792 rows     0.69s  [cpu]
+    customers 858-1,142 snapshots          30,270 rows     0.03s  [cpu]
+    customers 858-1,142                 6,956,777 rows     0.90s  [cpu]
+    customers 1,143-1,428 snapshots        29,555 rows     0.03s  [cpu]
+    customers 1,143-1,428               6,609,310 rows     0.84s  [cpu]
+    customers 1,429-1,714 snapshots        29,610 rows     0.03s  [cpu]
+    customers 1,429-1,714               7,027,202 rows     0.96s  [cpu]
+    customers 1,715-1,999 snapshots        31,164 rows     0.03s  [cpu]
+    customers 1,715-1,999               7,027,301 rows     1.01s  [cpu]
+    customers 2,000-2,285 snapshots        30,882 rows     0.03s  [cpu]
+    customers 2,000-2,285               7,346,891 rows     1.15s  [cpu]
+    customers 2,286-2,571 snapshots        29,254 rows     0.03s  [cpu]
+    customers 2,286-2,571               7,080,920 rows     0.99s  [cpu]
+    customers 2,572-3,142 snapshots        60,387 rows     0.07s  [cpu]
+    customers 2,572-3,142              14,085,929 rows     1.95s  [cpu]
+    customers 3,143-3,999 snapshots        93,231 rows     0.08s  [cpu]
+    customers 3,143-3,999              22,052,660 rows     2.73s  [cpu]
+    customers 4,000-4,857 snapshots        96,384 rows     0.08s  [cpu]
+    customers 4,000-4,857              22,159,397 rows     2.69s  [cpu]
+    customers 4,858-5,714 snapshots        92,712 rows     0.21s  [cpu]
+    customers 4,858-5,714              21,881,352 rows     3.12s  [cpu]
+    customers 5,715-6,571 snapshots        92,089 rows     0.06s  [cpu]
+    customers 5,715-6,571              21,532,079 rows     2.80s  [cpu]
+    customers 6,572-7,428 snapshots        92,825 rows     0.11s  [cpu]
+    customers 6,572-7,428              21,105,235 rows     2.74s  [cpu]
+    customers 7,429-8,285 snapshots        92,753 rows     0.07s  [cpu]
+    customers 7,429-8,285              21,181,269 rows     3.21s  [cpu]
+    customers 8,286-9,142 snapshots        91,685 rows     0.07s  [cpu]
+    customers 8,286-9,142              20,994,955 rows     2.93s  [cpu]
+    customers 9,143-9,999 snapshots        95,264 rows     0.07s  [cpu]
+    customers 9,143-9,999              22,159,120 rows     3.51s  [cpu]
+    pass 2 took 122.8s (23 ranges, pipeline depth 3)
+
+  table                             rows in       events  dropped
+  txn_event                      10,890,458   10,890,458  -
+  product_snapshot                  285,532      249,205  unchanged since the previous snapshot 36,327
+  product_event                     360,976      360,976  -
+  session                           847,108      847,108  -
+  interaction_event              17,413,914   17,413,914  -
+  customer_snapshot                  57,762       55,004  unchanged since the previous snapshot 2,758
+  fraud_case                          2,171        2,171  -
+  fraud_case_snapshot                 4,606        4,606  -
+  collections_case                      610          610  -
+  collections_case_snapshot           4,394        4,394  -
+  customer_profile                   10,000            0  -
+
+  events written        29,828,446
+  profiles written          10,000
+  partitions                    35
+  customer ranges               23
+  steps on gpu / cpu         0 / 46
+  peak memory                 7.7 GB
+  elapsed                    141.4s
+
+cpu_parallel finished in 143 s (log: outputs/intake_bench/cpu_parallel.log)
+
+=== [2026-12-07 06:13:30] gpu_serial: --device cuda --workers 1 --pipeline-depth 1 ===
+
+  engine        cuda  (cudf-polars)
+  gpu           NVIDIA A10G
+  reason        CUDA device and cudf-polars both present
+  ram           15.4 GB total, 13.1 GB free  (/proc/meminfo)
+  ram cap       11.3 GB  (85% of free)
+  gpu memory    22.5 GB total, 22.1 GB free
+  gpu cap       18.8 GB  (85% of free)
+  cpu cores     4
+  source        data/raw
+  mapping       configs/intake_mapping.yaml
+  out           outputs/intake_bench/gpu_serial
+  disk          34.3 GB free, source tables 0.6 GB on disk
+  customers     10,000  (1.5s)
+  partitions    36
+
+  pass 1: staging tables into customer partitions
+    customer_profile                   10,000 rows       0.1s  peak   0.4 GB  dropped 0
+    txn_event                      10,890,458 rows      12.7s  peak   5.0 GB  dropped 0
+    product_snapshot                  285,532 rows       0.3s  peak   3.1 GB  dropped 0
+    product_event                     360,976 rows       0.3s  peak   2.6 GB  dropped 0
+    session                           847,108 rows       0.5s  peak   2.2 GB  dropped 0
+    interaction_event              17,413,914 rows       9.2s  peak   3.9 GB  dropped 0
+    customer_snapshot                  57,762 rows       0.1s  peak   3.0 GB  dropped 0
+    fraud_case                          2,171 rows       0.0s  peak   2.9 GB  dropped 0
+    fraud_case_snapshot                 4,606 rows       0.0s  peak   2.9 GB  dropped 0
+    collections_case                      610 rows       0.0s  peak   2.9 GB  dropped 0
+    collections_case_snapshot           4,394 rows       0.1s  peak   2.8 GB  dropped 0
+    pass 1 took 23.3s (1 worker)
+
+  pass 2: building events and profiles
+  gpu check     events     gpu
+  gpu check     snapshots  gpu
+    customers 0-231 snapshots              24,282 rows     0.06s  [gpu]
+    customers 0-231                     5,785,378 rows     0.31s  [gpu]
+    customers 232-277 snapshots             4,890 rows     0.05s  [gpu]
+    customers 232-277                   1,231,552 rows     0.11s  [gpu]
+    customers 278-472 snapshots            20,998 rows     0.06s  [gpu]
+    customers 278-472                   4,885,246 rows     0.26s  [gpu]
+    customers 473-555 snapshots             8,631 rows     0.05s  [gpu]
+    customers 473-555                   1,963,894 rows     0.16s  [gpu]
+    customers 556-833 snapshots            30,575 rows     0.05s  [gpu]
+    customers 556-833                   7,309,669 rows     0.33s  [gpu]
+    customers 834-1,388 snapshots          57,882 rows     0.06s  [gpu]
+    customers 834-1,388                13,257,621 rows     0.55s  [gpu]
+    customers 1,389-1,944 snapshots        58,964 rows     0.06s  [gpu]
+    customers 1,389-1,944              13,656,076 rows     0.56s  [gpu]
+    customers 1,945-2,499 snapshots        58,959 rows     0.06s  [gpu]
+    customers 1,945-2,499              14,055,358 rows     0.59s  [gpu]
+    customers 2,500-3,055 snapshots        58,482 rows     0.06s  [gpu]
+    customers 2,500-3,055              13,513,595 rows     0.55s  [gpu]
+    customers 3,056-3,333 snapshots        30,318 rows     0.05s  [gpu]
+    customers 3,056-3,333               7,117,310 rows     0.35s  [gpu]
+    customers 3,334-3,611 snapshots        29,873 rows     0.05s  [gpu]
+    customers 3,334-3,611               7,226,886 rows     0.31s  [gpu]
+    customers 3,612-3,888 snapshots        30,493 rows     0.05s  [gpu]
+    customers 3,612-3,888               7,175,320 rows     0.31s  [gpu]
+    customers 3,889-4,166 snapshots        30,812 rows     0.05s  [gpu]
+    customers 3,889-4,166               7,092,522 rows     0.26s  [gpu]
+    customers 4,167-4,444 snapshots        31,944 rows     0.05s  [gpu]
+    customers 4,167-4,444               7,173,399 rows     0.31s  [gpu]
+    customers 4,445-4,999 snapshots        60,861 rows     0.06s  [gpu]
+    customers 4,445-4,999              14,137,202 rows     0.58s  [gpu]
+    customers 5,000-5,277 snapshots        29,737 rows     0.05s  [gpu]
+    customers 5,000-5,277               7,319,434 rows     0.30s  [gpu]
+    customers 5,278-5,555 snapshots        31,098 rows     0.05s  [gpu]
+    customers 5,278-5,555               7,244,186 rows     0.27s  [gpu]
+    customers 5,556-6,111 snapshots        58,717 rows     0.06s  [gpu]
+    customers 5,556-6,111              14,036,598 rows     0.57s  [gpu]
+    customers 6,112-6,666 snapshots        60,202 rows     0.06s  [gpu]
+    customers 6,112-6,666              13,838,820 rows     0.60s  [gpu]
+    customers 6,667-7,222 snapshots        60,282 rows     0.06s  [gpu]
+    customers 6,667-7,222              13,699,305 rows     0.55s  [gpu]
+    customers 7,223-7,777 snapshots        59,720 rows     0.06s  [gpu]
+    customers 7,223-7,777              13,555,019 rows     0.55s  [gpu]
+    customers 7,778-8,333 snapshots        60,437 rows     0.08s  [gpu]
+    customers 7,778-8,333              13,769,474 rows     0.76s  [gpu]
+    customers 8,334-8,888 snapshots        59,933 rows     0.07s  [gpu]
+    customers 8,334-8,888              13,937,735 rows     0.56s  [gpu]
+    customers 8,889-9,444 snapshots        60,280 rows     0.06s  [gpu]
+    customers 8,889-9,444              13,602,918 rows     0.58s  [gpu]
+    customers 9,445-9,722 snapshots        30,628 rows     0.05s  [gpu]
+    customers 9,445-9,722               7,321,399 rows     0.29s  [gpu]
+    customers 9,723-9,999 snapshots        31,078 rows     0.05s  [gpu]
+    customers 9,723-9,999               7,129,585 rows     0.27s  [gpu]
+    pass 2 took 130.5s (26 ranges, pipeline depth 1)
+
+  table                             rows in       events  dropped
+  txn_event                      10,890,458   10,890,458  -
+  product_snapshot                  285,532      249,205  unchanged since the previous snapshot 36,327
+  product_event                     360,976      360,976  -
+  session                           847,108      847,108  -
+  interaction_event              17,413,914   17,413,914  -
+  customer_snapshot                  57,762       55,004  unchanged since the previous snapshot 2,758
+  fraud_case                          2,171        2,171  -
+  fraud_case_snapshot                 4,606        4,606  -
+  collections_case                      610          610  -
+  collections_case_snapshot           4,394        4,394  -
+  customer_profile                   10,000            0  -
+
+  events written        29,828,446
+  profiles written          10,000
+  partitions                    36
+  customer ranges               26
+  steps on gpu / cpu        52 / 0
+  peak memory                 5.0 GB
+  elapsed                    155.3s
+
+gpu_serial finished in 157 s (log: outputs/intake_bench/gpu_serial.log)
+
+=== [2026-12-07 06:16:07] gpu_parallel: --device cuda --workers auto --pipeline-depth 3 ===
+
+  engine        cuda  (cudf-polars)
+  gpu           NVIDIA A10G
+  reason        CUDA device and cudf-polars both present
+  ram           15.4 GB total, 13.4 GB free  (/proc/meminfo)
+  ram cap       11.5 GB  (85% of free)
+  gpu memory    22.5 GB total, 22.1 GB free
+  gpu cap       18.8 GB  (85% of free)
+  cpu cores     4
+  source        data/raw
+  mapping       configs/intake_mapping.yaml
+  out           outputs/intake_bench/gpu_parallel
+  disk          33.8 GB free, source tables 0.6 GB on disk
+  customers     10,000  (1.5s)
+  partitions    35
+
+  pass 1: staging tables into customer partitions
+    4 worker processes, 17 chunks, 2.8 GB RAM each, 1 threads each
+    interaction_event              17,413,914 rows       6.2s  peak   1.1 GB  dropped 0  (4 chunks)
+    product_event                     360,976 rows      16.3s  peak   1.4 GB  dropped 0
+    session                           847,108 rows      17.0s  peak   1.2 GB  dropped 0
+    product_snapshot                  285,532 rows      17.2s  peak   1.3 GB  dropped 0
+    customer_snapshot                  57,762 rows      17.2s  peak   0.6 GB  dropped 0
+    customer_profile                   10,000 rows      17.3s  peak   0.5 GB  dropped 0
+    fraud_case_snapshot                 4,606 rows      17.3s  peak   0.6 GB  dropped 0
+    collections_case_snapshot           4,394 rows      17.3s  peak   0.4 GB  dropped 0
+    fraud_case                          2,171 rows      17.3s  peak   0.6 GB  dropped 0
+    collections_case                      610 rows      17.4s  peak   0.4 GB  dropped 0
+    txn_event                      10,890,458 rows      18.3s  peak   2.2 GB  dropped 0  (4 chunks)
+    pass 1 took 18.5s (4 workers)
+
+  pass 2: building events and profiles
+  gpu check     events     gpu
+  gpu check     snapshots  gpu
+    customers 0-88 snapshots                9,800 rows     0.07s  [gpu]
+    customers 0-88                      2,331,350 rows     0.18s  [gpu]
+    customers 89-182 snapshots              9,566 rows     0.13s  [gpu]
+    customers 89-182                    2,327,630 rows     0.24s  [gpu]
+    customers 183-276 snapshots             9,660 rows     0.08s  [gpu]
+    customers 183-276                   2,320,167 rows     0.18s  [gpu]
+    customers 277-285 snapshots               993 rows     0.06s  [gpu]
+    customers 277-285                     228,995 rows     0.13s  [gpu]
+    customers 286-377 snapshots             9,739 rows     0.10s  [gpu]
+    customers 286-377                   2,300,033 rows     0.22s  [gpu]
+    customers 378-468 snapshots             9,890 rows     0.10s  [gpu]
+    customers 378-468                   2,291,941 rows     0.25s  [gpu]
+    customers 469-564 snapshots            10,053 rows     0.08s  [gpu]
+    customers 469-564                   2,321,028 rows     0.25s  [gpu]
+    customers 565-571 snapshots               773 rows     0.07s  [gpu]
+    customers 565-571                     139,533 rows     0.14s  [gpu]
+    customers 572-857 snapshots            31,537 rows     0.10s  [gpu]
+    customers 572-857                   7,574,427 rows     0.38s  [gpu]
+    customers 858-1,142 snapshots          30,270 rows     0.10s  [gpu]
+    customers 858-1,142                 6,956,777 rows     0.39s  [gpu]
+    customers 1,143-1,179 snapshots         3,711 rows     0.08s  [gpu]
+    customers 1,143-1,179                 898,568 rows     0.15s  [gpu]
+    customers 1,180-1,428 snapshots        25,844 rows     0.20s  [gpu]
+    customers 1,180-1,428               5,710,742 rows     0.41s  [gpu]
+    customers 1,429-1,714 snapshots        29,610 rows     0.06s  [gpu]
+    customers 1,429-1,714               7,027,202 rows     0.34s  [gpu]
+    customers 1,715-1,999 snapshots        31,164 rows     0.09s  [gpu]
+    customers 1,715-1,999               7,027,301 rows     0.57s  [gpu]
+    customers 2,000-2,285 snapshots        30,882 rows     0.13s  [gpu]
+    customers 2,000-2,285               7,346,891 rows     0.36s  [gpu]
+    customers 2,286-2,428 snapshots        14,516 rows     0.12s  [gpu]
+    customers 2,286-2,428               3,563,300 rows     0.32s  [gpu]
+    customers 2,429-2,571 snapshots        14,738 rows     0.10s  [gpu]
+    customers 2,429-2,571               3,517,620 rows     0.32s  [gpu]
+    customers 2,572-2,857 snapshots        30,559 rows     0.09s  [gpu]
+    customers 2,572-2,857               7,024,581 rows     0.41s  [gpu]
+    customers 2,858-3,142 snapshots        29,828 rows     0.06s  [gpu]
+    customers 2,858-3,142               7,061,348 rows     0.31s  [gpu]
+    customers 3,143-3,428 snapshots        30,832 rows     0.06s  [gpu]
+    customers 3,143-3,428               7,348,488 rows     0.37s  [gpu]
+    customers 3,429-3,714 snapshots        30,812 rows     0.06s  [gpu]
+    customers 3,429-3,714               7,344,537 rows     0.27s  [gpu]
+    customers 3,715-3,999 snapshots        31,587 rows     0.14s  [gpu]
+    customers 3,715-3,999               7,359,635 rows     0.34s  [gpu]
+    customers 4,000-4,285 snapshots        32,142 rows     0.07s  [gpu]
+    customers 4,000-4,285               7,417,003 rows     0.38s  [gpu]
+    customers 4,286-4,571 snapshots        32,950 rows     0.08s  [gpu]
+    customers 4,286-4,571               7,471,427 rows     0.36s  [gpu]
+    customers 4,572-4,857 snapshots        31,292 rows     0.12s  [gpu]
+    customers 4,572-4,857               7,270,967 rows     0.41s  [gpu]
+    customers 4,858-5,142 snapshots        30,533 rows     0.11s  [gpu]
+    customers 4,858-5,142               7,212,406 rows     0.38s  [gpu]
+    customers 5,143-5,428 snapshots        30,677 rows     0.07s  [gpu]
+    customers 5,143-5,428               7,433,548 rows     0.35s  [gpu]
+    customers 5,429-5,714 snapshots        31,502 rows     0.11s  [gpu]
+    customers 5,429-5,714               7,235,398 rows     0.38s  [gpu]
+    customers 5,715-5,999 snapshots        30,653 rows     0.10s  [gpu]
+    customers 5,715-5,999               7,568,166 rows     0.30s  [gpu]
+    customers 6,000-6,285 snapshots        31,725 rows     0.07s  [gpu]
+    customers 6,000-6,285               6,948,618 rows     0.30s  [gpu]
+    customers 6,286-6,571 snapshots        29,711 rows     0.10s  [gpu]
+    customers 6,286-6,571               7,015,295 rows     0.33s  [gpu]
+    customers 6,572-6,857 snapshots        31,471 rows     0.07s  [gpu]
+    customers 6,572-6,857               7,250,076 rows     0.36s  [gpu]
+    customers 6,858-7,142 snapshots        30,686 rows     0.07s  [gpu]
+    customers 6,858-7,142               6,899,876 rows     0.45s  [gpu]
+    customers 7,143-7,428 snapshots        30,668 rows     0.06s  [gpu]
+    customers 7,143-7,428               6,955,283 rows     0.33s  [gpu]
+    customers 7,429-7,714 snapshots        30,629 rows     0.06s  [gpu]
+    customers 7,429-7,714               7,037,074 rows     0.38s  [gpu]
+    customers 7,715-7,999 snapshots        31,568 rows     0.07s  [gpu]
+    customers 7,715-7,999               7,196,608 rows     0.35s  [gpu]
+    customers 8,000-8,285 snapshots        30,556 rows     0.08s  [gpu]
+    customers 8,000-8,285               6,947,587 rows     0.41s  [gpu]
+    customers 8,286-8,571 snapshots        29,725 rows     0.07s  [gpu]
+    customers 8,286-8,571               6,870,264 rows     0.36s  [gpu]
+    customers 8,572-8,857 snapshots        31,683 rows     0.08s  [gpu]
+    customers 8,572-8,857               7,426,106 rows     0.36s  [gpu]
+    customers 8,858-9,142 snapshots        30,277 rows     0.06s  [gpu]
+    customers 8,858-9,142               6,698,585 rows     0.38s  [gpu]
+    customers 9,143-9,428 snapshots        32,031 rows     0.07s  [gpu]
+    customers 9,143-9,428               7,411,291 rows     0.37s  [gpu]
+    customers 9,429-9,714 snapshots        31,431 rows     0.09s  [gpu]
+    customers 9,429-9,714               7,387,339 rows     0.49s  [gpu]
+    customers 9,715-9,999 snapshots        31,802 rows     0.07s  [gpu]
+    customers 9,715-9,999               7,360,490 rows     0.35s  [gpu]
+    pass 2 took 89.8s (43 ranges, pipeline depth 3)
+
+  table                             rows in       events  dropped
+  txn_event                      10,890,458   10,890,458  -
+  product_snapshot                  285,532      249,205  unchanged since the previous snapshot 36,327
+  product_event                     360,976      360,976  -
+  session                           847,108      847,108  -
+  interaction_event              17,413,914   17,413,914  -
+  customer_snapshot                  57,762       55,004  unchanged since the previous snapshot 2,758
+  fraud_case                          2,171        2,171  -
+  fraud_case_snapshot                 4,606        4,606  -
+  collections_case                      610          610  -
+  collections_case_snapshot           4,394        4,394  -
+  customer_profile                   10,000            0  -
+
+  events written        29,828,446
+  profiles written          10,000
+  partitions                    35
+  customer ranges               43
+  steps on gpu / cpu        86 / 0
+  peak memory                 3.7 GB
+  elapsed                    109.8s
+
+gpu_parallel finished in 111 s (log: outputs/intake_bench/gpu_parallel.log)
+
+=== [2026-12-07 06:17:58] parallel gain on CPU: cpu_serial -> cpu_parallel ===
+events.parquet     identical   58393213fd4ef235…  58393213fd4ef235…
+profiles.parquet   identical   2b45b190c5de3e75…  2b45b190c5de3e75…
+before: {'workers': 1, 'depth': 1, 'gpu_steps': 0, 'cpu_steps': 30, 'ranges': 15}
+after:  {'workers': 4, 'depth': 3, 'gpu_steps': 0, 'cpu_steps': 46, 'ranges': 23}
+
+(per-table pass 1 rows hidden: the runs used different --workers, so only the pass 1 wall time compares)
+
+part                                     before s    after s  speed-up
+total                                       182.1      141.4     1.29x
+pass 1 (wall)                                24.1       17.0     1.41x
+pass 2 (wall)                               156.5      122.8     1.27x
+  pass 2 read                                11.7       20.2     0.58x
+  pass 2 compute                             29.8       35.9     0.83x
+  pass 2 to_events                            9.1        7.9     1.16x
+  pass 2 tally                               17.2       33.8     0.51x
+  pass 2 write_events                        85.8       78.0     1.10x
+  pass 2 profiles                             0.1        0.1     0.74x
+peak RAM GB                                   5.0        7.7          
+peak RAM GB (pass 1, all workers)               –        7.9          
+
+=== [2026-12-07 06:18:05] CPU vs GPU (both serial): cpu_serial -> gpu_serial ===
+events.parquet     identical   58393213fd4ef235…  58393213fd4ef235…
+profiles.parquet   identical   2b45b190c5de3e75…  2b45b190c5de3e75…
+before: {'workers': 1, 'depth': 1, 'gpu_steps': 0, 'cpu_steps': 30, 'ranges': 15}
+after:  {'workers': 1, 'depth': 1, 'gpu_steps': 52, 'cpu_steps': 0, 'ranges': 26}
+
+part                                     before s    after s  speed-up
+total                                       182.1      155.3     1.17x
+pass 1 (wall)                                24.1       23.3     1.03x
+  pass 1 customer_profile                     0.1        0.1     1.00x
+  pass 1 txn_event                           13.8       12.7     1.09x
+  pass 1 product_snapshot                     0.4        0.3     1.30x
+  pass 1 product_event                        0.2        0.2     0.88x
+  pass 1 session                              0.5        0.5     0.92x
+  pass 1 interaction_event                    8.8        9.2     0.96x
+  pass 1 customer_snapshot                    0.1        0.1     1.25x
+  pass 1 fraud_case                           0.0        0.0     1.00x
+  pass 1 fraud_case_snapshot                  0.1        0.0     1.67x
+  pass 1 collections_case                     0.0        0.0     0.75x
+  pass 1 collections_case_snapshot            0.1        0.1     1.00x
+pass 2 (wall)                               156.5      130.5     1.20x
+  pass 2 read                                11.7       12.2     0.96x
+  pass 2 compute                             29.8       12.5     2.38x
+  pass 2 to_events                            9.1       10.4     0.87x
+  pass 2 tally                               17.2       18.0     0.95x
+  pass 2 write_events                        85.8       74.0     1.16x
+  pass 2 profiles                             0.1        0.1     0.65x
+peak RAM GB                                   5.0        5.0          
+
+=== [2026-12-07 06:18:10] parallel gain on GPU: gpu_serial -> gpu_parallel ===
+events.parquet     identical   58393213fd4ef235…  58393213fd4ef235…
+profiles.parquet   identical   2b45b190c5de3e75…  2b45b190c5de3e75…
+before: {'workers': 1, 'depth': 1, 'gpu_steps': 52, 'cpu_steps': 0, 'ranges': 26}
+after:  {'workers': 4, 'depth': 3, 'gpu_steps': 86, 'cpu_steps': 0, 'ranges': 43}
+
+(per-table pass 1 rows hidden: the runs used different --workers, so only the pass 1 wall time compares)
+
+part                                     before s    after s  speed-up
+total                                       155.3      109.8     1.41x
+pass 1 (wall)                                23.3       18.5     1.26x
+pass 2 (wall)                               130.5       89.8     1.45x
+  pass 2 read                                12.2       17.4     0.70x
+  pass 2 compute                             12.5       18.4     0.68x
+  pass 2 to_events                           10.4        6.3     1.66x
+  pass 2 tally                               18.0       21.5     0.84x
+  pass 2 write_events                        74.0       58.6     1.26x
+  pass 2 profiles                             0.1        0.2     0.68x
+peak RAM GB                                   5.0        3.7          
+peak RAM GB (pass 1, all workers)               –        8.4          
+
+=== [2026-12-07 06:18:11] old way vs best: cpu_serial -> gpu_parallel ===
+events.parquet     identical   58393213fd4ef235…  58393213fd4ef235…
+profiles.parquet   identical   2b45b190c5de3e75…  2b45b190c5de3e75…
+before: {'workers': 1, 'depth': 1, 'gpu_steps': 0, 'cpu_steps': 30, 'ranges': 15}
+after:  {'workers': 4, 'depth': 3, 'gpu_steps': 86, 'cpu_steps': 0, 'ranges': 43}
+
+(per-table pass 1 rows hidden: the runs used different --workers, so only the pass 1 wall time compares)
+
+part                                     before s    after s  speed-up
+total                                       182.1      109.8     1.66x
+pass 1 (wall)                                24.1       18.5     1.30x
+pass 2 (wall)                               156.5       89.8     1.74x
+  pass 2 read                                11.7       17.4     0.67x
+  pass 2 compute                             29.8       18.4     1.62x
+  pass 2 to_events                            9.1        6.3     1.46x
+  pass 2 tally                               17.2       21.5     0.80x
+  pass 2 write_events                        85.8       58.6     1.47x
+  pass 2 profiles                             0.1        0.2     0.44x
+peak RAM GB                                   5.0        3.7          
+peak RAM GB (pass 1, all workers)               –        8.4          
+
+=== [2026-12-07 06:18:11] CPU vs GPU (both parallel): cpu_parallel -> gpu_parallel ===
+events.parquet     identical   58393213fd4ef235…  58393213fd4ef235…
+profiles.parquet   identical   2b45b190c5de3e75…  2b45b190c5de3e75…
+before: {'workers': 4, 'depth': 3, 'gpu_steps': 0, 'cpu_steps': 46, 'ranges': 23}
+after:  {'workers': 4, 'depth': 3, 'gpu_steps': 86, 'cpu_steps': 0, 'ranges': 43}
+
+part                                     before s    after s  speed-up
+total                                       141.4      109.8     1.29x
+pass 1 (wall)                                17.0       18.5     0.92x
+  pass 1 customer_profile                    15.0       17.3     0.87x
+  pass 1 txn_event                           16.9       18.3     0.92x
+  pass 1 product_snapshot                    14.9       17.2     0.87x
+  pass 1 product_event                       13.9       16.3     0.86x
+  pass 1 session                             14.9       17.0     0.87x
+  pass 1 interaction_event                    5.7        6.2     0.91x
+  pass 1 customer_snapshot                   15.1       17.2     0.88x
+  pass 1 fraud_case                          15.1       17.3     0.87x
+  pass 1 fraud_case_snapshot                 15.1       17.3     0.87x
+  pass 1 collections_case                    15.2       17.4     0.87x
+  pass 1 collections_case_snapshot           15.1       17.3     0.87x
+pass 2 (wall)                               122.8       89.8     1.37x
+  pass 2 read                                20.2       17.4     1.16x
+  pass 2 compute                             35.9       18.4     1.95x
+  pass 2 to_events                            7.9        6.3     1.26x
+  pass 2 tally                               33.8       21.5     1.57x
+  pass 2 write_events                        78.0       58.6     1.33x
+  pass 2 profiles                             0.1        0.2     0.59x
+peak RAM GB                                   7.7        3.7          
+peak RAM GB (pass 1, all workers)             7.9        8.4          
+
+=== [2026-12-07 06:18:12] validate gpu_parallel against the raw tables (24 checks) ===
+
+1. contract, every row (streaming)
+  [PASS] events: schema matches the contract
+  [PASS] events: no null user_id / ts / source  - 0 nulls
+  [PASS] events: only contract sources  - app, communication, transaction
+  [PASS] events: sorted by user_id  - 0 out of order
+  [PASS] events: sorted by ts within each user  - 0 out of order
+  [PASS] events: each user's rows are contiguous  - 9,585 users, 29,828,446 events
+
+2. reconciliation: events per source recounted from raw
+  [PASS] source 'app': events == recomputed from raw  - events 18,316,026 vs raw 18,316,026
+  [PASS] source 'communication': events == recomputed from raw  - events 11,781 vs raw 11,781
+  [PASS] source 'transaction': events == recomputed from raw  - events 11,500,639 vs raw 11,500,639
+
+3 + 4. value round-trip: 30 random raw rows per table
+Traceback (most recent call last):
+  File "/home/rubal.gajbhiye/intake-bench/pragma-bank-pipeline/scripts/validate_outputs.py", line 301, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/rubal.gajbhiye/intake-bench/pragma-bank-pipeline/scripts/validate_outputs.py", line 263, in main
+    ok, total, problems = round_trip(mapping, events, table, args.samples, args.seed)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/rubal.gajbhiye/intake-bench/pragma-bank-pipeline/scripts/validate_outputs.py", line 170, in round_trip
+    got = [{k: v for k, v in c.items() if v is not None} for c in cands]  # polars: map -> dict
+                             ^^^^^^^
+AttributeError: 'list' object has no attribute 'items'

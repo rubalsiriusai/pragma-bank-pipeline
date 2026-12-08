@@ -1,0 +1,56 @@
+section,dataset,check,status,details
+3. Files,Sequenced,Same schema in every file,PASS,"7 file(s), one schema."
+7. Basic,Sequenced,Dataset is not empty,PASS,"9,585 rows found."
+7. Basic,Sequenced,Completely empty rows,PASS,0 completely empty rows.
+7. Basic,Sequenced,Null values,PASS,0 null cells across all columns.
+7. Basic,Sequenced,Duplicate full rows,PASS,0 duplicate rows.
+7. Basic,Sequenced,One row per user,PASS,"9,585 users; 0 appear in more than one row."
+8. Tokens,Sequenced,key_ids: whole-number IDs,PASS,"280,863,947 values; 0 not numbers or null; 0 with decimals."
+8. Tokens,Sequenced,key_ids: token ID range,PASS,"Allowed 0 to 3680; observed 6 to 137; 0 below, 0 above."
+8. Tokens,Sequenced,key_ids: no [PAD] tokens,PASS,0 [PAD] tokens (ID 0).
+8. Tokens,Sequenced,key_ids: no [MASK] tokens,PASS,0 [MASK] tokens (ID 1).
+8. Tokens,Sequenced,key_ids: [UNK] share,PASS,0.00% of tokens are [UNK] (ID 2); limit 1%.
+8. Tokens,Sequenced,value_ids: whole-number IDs,PASS,"280,863,947 values; 0 not numbers or null; 0 with decimals."
+8. Tokens,Sequenced,value_ids: token ID range,PASS,"Allowed 0 to 3680; observed 140 to 3680; 0 below, 0 above."
+8. Tokens,Sequenced,value_ids: no [PAD] tokens,PASS,0 [PAD] tokens (ID 0).
+8. Tokens,Sequenced,value_ids: no [MASK] tokens,PASS,0 [MASK] tokens (ID 1).
+8. Tokens,Sequenced,value_ids: [UNK] share,PASS,0.00% of tokens are [UNK] (ID 2); limit 1%.
+8. Tokens,Sequenced,prof_key_ids: whole-number IDs,PASS,"148,283 values; 0 not numbers or null; 0 with decimals."
+8. Tokens,Sequenced,prof_key_ids: token ID range,PASS,"Allowed 0 to 3680; observed 5 to 119; 0 below, 0 above."
+8. Tokens,Sequenced,prof_key_ids: no [PAD] tokens,PASS,0 [PAD] tokens (ID 0).
+8. Tokens,Sequenced,prof_key_ids: no [MASK] tokens,PASS,0 [MASK] tokens (ID 1).
+8. Tokens,Sequenced,prof_key_ids: [UNK] share,PASS,0.00% of tokens are [UNK] (ID 2); limit 1%.
+8. Tokens,Sequenced,prof_value_ids: whole-number IDs,PASS,"148,283 values; 0 not numbers or null; 0 with decimals."
+8. Tokens,Sequenced,prof_value_ids: token ID range,PASS,"Allowed 0 to 3680; observed 138 to 3267; 0 below, 0 above."
+8. Tokens,Sequenced,prof_value_ids: no [PAD] tokens,PASS,0 [PAD] tokens (ID 0).
+8. Tokens,Sequenced,prof_value_ids: no [MASK] tokens,PASS,0 [MASK] tokens (ID 1).
+8. Tokens,Sequenced,prof_value_ids: [UNK] share,PASS,0.00% of tokens are [UNK] (ID 2); limit 1%.
+9. Structure,Sequenced,tokens: token lists line up,PASS,"['key_ids', 'value_ids', 'positions']: 0 rows with different lengths, 0 rows that are not lists."
+9. Structure,Sequenced,tokens: rows are not empty,PASS,"0 empty rows out of 9,585."
+9. Structure,Sequenced,tokens: per-event lists line up,PASS,"['event_ts', 'time_log', 'hour', 'dow', 'dom', 'source_ids']: 0 rows with different lengths, 0 rows that are not lists."
+9. Structure,Sequenced,tokens: offsets match the tokens,PASS,"All 9,585 rows consistent."
+9. Structure,Sequenced,tokens: no event without tokens,PASS,0 events with zero tokens.
+9. Structure,Sequenced,profile: token lists line up,PASS,"['prof_key_ids', 'prof_value_ids', 'prof_positions']: 0 rows with different lengths, 0 rows that are not lists."
+9. Structure,Sequenced,profile: rows are not empty,PASS,"0 empty rows out of 9,585."
+9. Structure,Sequenced,profile: per-event lists line up,PASS,"['prof_time_log', 'prof_ts']: 0 rows with different lengths, 0 rows that are not lists."
+9. Structure,Sequenced,profile: offsets match the tokens,PASS,"All 9,585 rows consistent."
+9. Structure,Sequenced,profile: no event without tokens,PASS,0 events with zero tokens.
+10. Time,Sequenced,event_ts: values read as dates,PASS,"29,828,446 values (numbers read as 'us' since 1970); 0 could not be read."
+10. Time,Sequenced,event_ts: dates in plausible window,PASS,Observed 2025-06-19 08:48:21.093496+00:00 to 2028-10-12 16:36:10.808081+00:00; 0 outside 2000-01-01 to 2028-10-13.
+10. Time,Sequenced,event_ts: events in time order,PASS,"0 of 9,585 sequences are not in time order."
+10. Time,Sequenced,hour: values in range,PASS,Allowed 0 to 23; observed 0 to 23; 0 values outside or not numbers.
+10. Time,Sequenced,dow: values in range,PASS,Allowed 0 to 6; observed 0 to 6; 0 values outside or not numbers.
+10. Time,Sequenced,dom: values in range,PASS,Allowed 1 to 31; observed 1 to 31; 0 values outside or not numbers.
+10. Time,Sequenced,time_log: values in range,PASS,Allowed >= 0; observed 0 to 131.002; 0 values outside or not numbers.
+10. Time,Sequenced,prof_time_log: values in range,PASS,Allowed >= 0; observed 0 to 147.221; 0 values outside or not numbers.
+11b. Manifest,Sequenced,manifest n_users,PASS,"manifest 9,585; found 9,585 rows in the shards."
+11b. Manifest,Sequenced,manifest total_events,PASS,"manifest 29,828,446; found 29,828,446 events (event_ts entries)."
+11b. Manifest,Sequenced,manifest total_tokens,PASS,"manifest 280,863,947; found 280,863,947 event tokens (key_ids entries)."
+11b. Manifest,Sequenced,manifest n_shards,PASS,manifest 7; found 7 shard files.
+11b. Manifest,Sequenced,manifest tokenizer hash,PASS,"manifest aa7cdcc1f532..., tokenizer.hash aa7cdcc1f532..."
+11b. Manifest,Sequenced,users in the right band file,PASS,"0 users outside their band's event range [8, 32, 128, 512, 2048, 8192, 1000000]."
+11b. Manifest,Sequenced,max_event_tokens respected,PASS,Most tokens in one event: 22; cap 24.
+11b. Manifest,Sequenced,max_profile_tokens respected,PASS,Most profile tokens for one user: 16; cap 200.
+3. Files,Encoded,Output provided,SKIPPED,No path set in Section 2.
+7. Basic,Encoded,Dataset is not empty,SKIPPED,Output not provided.
+11. Cross-check,Both,Encoded vs sequenced,SKIPPED,Needs both outputs.

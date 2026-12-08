@@ -1,0 +1,35 @@
+
+1. contract, every row (streaming)
+  [PASS] events: schema matches the contract
+  [PASS] events: no null user_id / ts / source  - 0 nulls
+  [PASS] events: only contract sources  - app, communication, transaction
+  [PASS] events: sorted by user_id  - 0 out of order
+  [PASS] events: sorted by ts within each user  - 0 out of order
+  [PASS] events: each user's rows are contiguous  - 9,585 users, 29,828,446 events
+
+2. reconciliation: events per source recounted from raw
+  [PASS] source 'app': events == recomputed from raw  - events 18,316,026 vs raw 18,316,026
+  [PASS] source 'communication': events == recomputed from raw  - events 11,781 vs raw 11,781
+  [PASS] source 'transaction': events == recomputed from raw  - events 11,500,639 vs raw 11,500,639
+
+3 + 4. value round-trip: 30 random raw rows per table
+  [PASS] txn_event: raw row found with identical fields (incl. merchant enrichment)  - 30/30
+  [PASS] product_event: raw row found with identical fields  - 30/30
+  [PASS] session: raw row found with identical fields  - 30/30
+  [PASS] interaction_event: raw row found with identical fields  - 30/30
+  [PASS] fraud_case: raw row found with identical fields  - 30/30
+  [PASS] collections_case: raw row found with identical fields  - 30/30
+
+5. profiles
+  [PASS] profiles: schema matches the contract
+  [PASS] profiles: one row per customer, same ids as the raw master table  - 10,000 profiles vs 10,000 raw customers
+  [PASS] profiles: dropped (leakage) columns are absent  - absent: customer_is_active, relationship_close_date, kyc_status, is_cust_stat_clr_y_n
+  [PASS] profiles: 30 sampled customers - attributes and lifelong dates equal raw  - 30/30 identical
+
+6. time sanity
+  [PASS] events: earliest/latest ts equal the raw tables' time range  - events 2025-06-19 08:48:21.093496 .. 2028-10-12 16:36:10.808081; raw 2025-06-19 08:48:21.093496 .. 2028-10-12 16:36:10.808081
+  [PASS] events: nothing after the intake clock  - clock 2028-10-13
+
+7. labels
+
+21/21 checks passed

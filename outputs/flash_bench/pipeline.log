@@ -1,0 +1,226 @@
+
+=== [2026-12-08 07:04:48] 0. environment ===
+  "python": "3.12.16",
+  "torch": "2.15.0+cu132",
+  "device": "cuda",
+
+=== [2026-12-08 07:05:06] 1. intake: check the raw tables against the mapping ===
+
+  engine        cpu  (polars)
+  reason        found NVIDIA A10G but cudf-polars cannot load (libcudf.so: cannot open shared object file: No such file or directory)
+  ram           15.4 GB total, 9.6 GB free  (/proc/meminfo)
+  ram cap       8.3 GB  (85% of free)
+  gpu memory    22.5 GB total, 22.1 GB free
+  gpu cap       18.7 GB  (85% of free)
+  cpu cores     4
+
+  mapping gate   OK: 0 error(s), 0 warning(s)
+
+  readiness score   96.1 / 100   GREEN
+  check                         got     of
+  entity_resolution            20.0     20  
+  time_validity                20.0     20  
+  referential_integrity        10.0     10  
+  uniqueness                   10.0     10  
+  type_conformance             10.0     10  
+  signal_density                6.4     10 <
+  temporal_sanity               9.7     10  
+  volume_adequacy              10.0     10  
+
+  what cost points
+    - txn_event: near-empty fields - decline_category 98%, is_customer_caused 98%, payment_funding_product 96%, threeds_outcome 96%
+    - product_snapshot: near-empty fields - principal_amount 98%, sanctioned_amount 98%, instalment_amount 98%, instalment_frequency 98%, tenor_days 98%
+    - product_event: near-empty fields - old_limit 97%, new_limit 97%, dpd_reset_flag 100%, final_outcome 98%, approved_amount 100%
+    - session: near-empty fields - login_failure_reason 96%
+    - interaction_event: near-empty fields - error_code 99%, amt_txn 98%
+    - collections_case_snapshot: near-empty fields - writeoff_amount 98%, recovery_amount 100%, recovery_source 100%
+    - product_snapshot.last_due_date: latest is 2028-10-23 which is in the future (value)
+    - 29,867,531 event rows over 10,000 customers (2,987 each on average)
+
+  quality report written to outputs/intake_check/quality_report.json
+
+
+=== [2026-12-08 07:05:16] 1. intake: raw tables -> events.parquet + profiles.parquet ===
+
+  engine        cpu  (polars)
+  reason        found NVIDIA A10G but cudf-polars cannot load (libcudf.so: cannot open shared object file: No such file or directory)
+  ram           15.4 GB total, 7.4 GB free  (/proc/meminfo)
+  ram cap       6.4 GB  (85% of free)
+  gpu memory    22.5 GB total, 22.1 GB free
+  gpu cap       18.7 GB  (85% of free)
+  cpu cores     4
+  source        data/raw
+  mapping       configs/intake_mapping.yaml
+  out           data/processed
+  disk          31.1 GB free, source tables 0.6 GB on disk
+  customers     10,000  (2.6s)
+  partitions    64
+
+  pass 1: staging tables into customer partitions
+    4 worker processes, 17 chunks, 1.5 GB RAM each, 1 threads each
+    interaction_event              17,413,914 rows      12.0s  peak   0.7 GB  dropped 0  (4 chunks)
+    session                           847,108 rows      27.0s  peak   0.7 GB  dropped 0
+    product_event                     360,976 rows      27.8s  peak   0.7 GB  dropped 0
+    customer_snapshot                  57,762 rows      28.2s  peak   0.4 GB  dropped 0
+    customer_profile                   10,000 rows      28.4s  peak   0.3 GB  dropped 0
+    fraud_case_snapshot                 4,606 rows      28.7s  peak   0.3 GB  dropped 0
+    product_snapshot                  285,532 rows      28.8s  peak   0.6 GB  dropped 0
+    collections_case_snapshot           4,394 rows      28.9s  peak   0.9 GB  dropped 0
+    fraud_case                          2,171 rows      29.0s  peak   0.2 GB  dropped 0
+    collections_case                      610 rows      29.0s  peak   0.5 GB  dropped 0
+    txn_event                      10,890,458 rows      30.7s  peak   1.3 GB  dropped 0  (4 chunks)
+    pass 1 took 30.9s (4 workers)
+
+  pass 2: building events and profiles
+    customers 0-48 snapshots                5,561 rows     0.03s  [cpu]
+    customers 0-48                      1,301,868 rows     0.30s  [cpu]
+    customers 49-99 snapshots               5,392 rows     0.02s  [cpu]
+    customers 49-99                     1,305,813 rows     0.34s  [cpu]
+    customers 100-152 snapshots             5,212 rows     0.01s  [cpu]
+    customers 100-152                   1,285,883 rows     0.35s  [cpu]
+    customers 153-156 snapshots               534 rows     0.02s  [cpu]
+    customers 153-156                     102,330 rows     0.07s  [cpu]
+    customers 157-211 snapshots             5,564 rows     0.02s  [cpu]
+    customers 157-211                   1,305,762 rows     0.37s  [cpu]
+    customers 212-263 snapshots             5,531 rows     0.03s  [cpu]
+    customers 212-263                   1,314,296 rows     0.53s  [cpu]
+    customers 264-312 snapshots             5,373 rows     0.03s  [cpu]
+    customers 264-312                   1,301,976 rows     0.40s  [cpu]
+    customers 313-468 snapshots            16,481 rows     0.06s  [cpu]
+    customers 313-468                   3,882,188 rows     0.88s  [cpu]
+    customers 469-624 snapshots            16,911 rows     0.04s  [cpu]
+    customers 469-624                   3,852,359 rows     0.87s  [cpu]
+    customers 625-781 snapshots            16,735 rows     0.05s  [cpu]
+    customers 625-781                   4,073,386 rows     1.07s  [cpu]
+    customers 782-796 snapshots             1,661 rows     0.02s  [cpu]
+    customers 782-796                     406,464 rows     0.18s  [cpu]
+    customers 797-937 snapshots            15,095 rows     0.07s  [cpu]
+    customers 797-937                   3,590,968 rows     0.97s  [cpu]
+    customers 938-1,093 snapshots          16,877 rows     0.05s  [cpu]
+    customers 938-1,093                 3,822,968 rows     1.04s  [cpu]
+    customers 1,094-1,249 snapshots        15,882 rows     0.04s  [cpu]
+    customers 1,094-1,249               3,694,736 rows     0.93s  [cpu]
+    customers 1,250-1,718 snapshots        48,989 rows     0.11s  [cpu]
+    customers 1,250-1,718              11,299,602 rows    12.07s  [cpu]
+    customers 1,719-2,187 snapshots        51,110 rows     0.08s  [cpu]
+    customers 1,719-2,187              11,725,062 rows     2.17s  [cpu]
+    customers 2,188-2,656 snapshots        49,194 rows     0.08s  [cpu]
+    customers 2,188-2,656              11,526,245 rows     2.34s  [cpu]
+    customers 2,657-3,124 snapshots        49,053 rows     0.42s  [cpu]
+    customers 2,657-3,124              11,700,697 rows     2.63s  [cpu]
+    customers 3,125-3,593 snapshots        50,726 rows     0.10s  [cpu]
+    customers 3,125-3,593              12,093,721 rows     3.53s  [cpu]
+    customers 3,594-4,062 snapshots        51,223 rows     0.07s  [cpu]
+    customers 3,594-4,062              12,014,339 rows     2.22s  [cpu]
+    customers 4,063-4,531 snapshots        53,715 rows     0.19s  [cpu]
+    customers 4,063-4,531              12,188,587 rows     2.55s  [cpu]
+    customers 4,532-4,999 snapshots        51,145 rows     0.07s  [cpu]
+    customers 4,532-4,999              11,791,778 rows     2.61s  [cpu]
+    customers 5,000-5,468 snapshots        50,845 rows     0.04s  [cpu]
+    customers 5,000-5,468              12,313,195 rows     1.86s  [cpu]
+    customers 5,469-5,781 snapshots        33,748 rows     0.03s  [cpu]
+    customers 5,469-5,781               7,874,634 rows     1.02s  [cpu]
+    customers 5,782-6,093 snapshots        33,346 rows     0.02s  [cpu]
+    customers 5,782-6,093               7,973,279 rows     1.61s  [cpu]
+    customers 6,094-6,406 snapshots        34,159 rows     0.04s  [cpu]
+    customers 6,094-6,406               7,638,291 rows     1.02s  [cpu]
+    customers 6,407-6,718 snapshots        33,614 rows     0.03s  [cpu]
+    customers 6,407-6,718               7,955,836 rows     1.12s  [cpu]
+    customers 6,719-7,031 snapshots        34,392 rows     0.02s  [cpu]
+    customers 6,719-7,031               7,927,747 rows     1.00s  [cpu]
+    customers 7,032-7,343 snapshots        32,576 rows     0.02s  [cpu]
+    customers 7,032-7,343               7,320,296 rows     0.90s  [cpu]
+    customers 7,344-7,656 snapshots        35,159 rows     0.02s  [cpu]
+    customers 7,344-7,656               7,876,689 rows     0.97s  [cpu]
+    customers 7,657-7,968 snapshots        32,905 rows     0.06s  [cpu]
+    customers 7,657-7,968               7,652,387 rows     1.08s  [cpu]
+    customers 7,969-8,281 snapshots        33,919 rows     0.07s  [cpu]
+    customers 7,969-8,281               7,629,772 rows     1.06s  [cpu]
+    customers 8,282-8,749 snapshots        49,199 rows     0.04s  [cpu]
+    customers 8,282-8,749              11,451,188 rows     1.58s  [cpu]
+    customers 8,750-9,218 snapshots        51,436 rows     0.04s  [cpu]
+    customers 8,750-9,218              11,557,205 rows     1.58s  [cpu]
+    customers 9,219-9,687 snapshots        52,121 rows     0.03s  [cpu]
+    customers 9,219-9,687              12,221,134 rows     1.95s  [cpu]
+    customers 9,688-9,999 snapshots        34,693 rows     0.03s  [cpu]
+    customers 9,688-9,999               8,062,820 rows     1.12s  [cpu]
+    pass 2 took 149.6s (36 ranges, pipeline depth 3)
+
+  table                             rows in       events  dropped
+  txn_event                      10,890,458   10,890,458  -
+  product_snapshot                  285,532      249,205  unchanged since the previous snapshot 36,327
+  product_event                     360,976      360,976  -
+  session                           847,108      847,108  -
+  interaction_event              17,413,914   17,413,914  -
+  customer_snapshot                  57,762       55,004  unchanged since the previous snapshot 2,758
+  fraud_case                          2,171        2,171  -
+  fraud_case_snapshot                 4,606        4,606  -
+  collections_case                      610          610  -
+  collections_case_snapshot           4,394        4,394  -
+  customer_profile                   10,000            0  -
+
+  events written        29,828,446
+  profiles written          10,000
+  partitions                    64
+  customer ranges               36
+  steps on gpu / cpu         0 / 72
+  peak memory                 4.3 GB
+  elapsed                    183.1s
+
+
+=== [2026-12-08 07:08:21] 2. labels from real outcomes ===
+  default_12m      8758 customers    157 positive  (1.8%)
+  fraud_12m        9169 customers    557 positive  (6.1%)
+  churn_6m         9169 customers     73 positive  (0.8%)
+
+=== [2026-12-08 07:08:22] 3. verify events/profiles against the raw tables (24 checks; stops on failure) ===
+
+1. contract, every row (streaming)
+  [PASS] events: schema matches the contract
+  [PASS] events: no null user_id / ts / source  - 0 nulls
+  [PASS] events: only contract sources  - app, communication, transaction
+  [PASS] events: sorted by user_id  - 0 out of order
+  [PASS] events: sorted by ts within each user  - 0 out of order
+  [PASS] events: each user's rows are contiguous  - 9,585 users, 29,828,446 events
+
+2. reconciliation: events per source recounted from raw
+  [PASS] source 'app': events == recomputed from raw  - events 18,316,026 vs raw 18,316,026
+  [PASS] source 'communication': events == recomputed from raw  - events 11,781 vs raw 11,781
+  [PASS] source 'transaction': events == recomputed from raw  - events 11,500,639 vs raw 11,500,639
+
+3 + 4. value round-trip: 50 random raw rows per table
+  [PASS] txn_event: raw row found with identical fields (incl. merchant enrichment)  - 50/50
+  [PASS] product_event: raw row found with identical fields  - 50/50
+  [PASS] session: raw row found with identical fields  - 50/50
+  [PASS] interaction_event: raw row found with identical fields  - 50/50
+  [PASS] fraud_case: raw row found with identical fields  - 50/50
+  [PASS] collections_case: raw row found with identical fields  - 50/50
+
+5. profiles
+  [PASS] profiles: schema matches the contract
+  [PASS] profiles: one row per customer, same ids as the raw master table  - 10,000 profiles vs 10,000 raw customers
+  [PASS] profiles: dropped (leakage) columns are absent  - absent: customer_is_active, relationship_close_date, kyc_status, is_cust_stat_clr_y_n
+  [PASS] profiles: 50 sampled customers - attributes and lifelong dates equal raw  - 50/50 identical
+
+6. time sanity
+  [PASS] events: earliest/latest ts equal the raw tables' time range  - events 2025-06-19 08:48:21.093496 .. 2028-10-12 16:36:10.808081; raw 2025-06-19 08:48:21.093496 .. 2028-10-12 16:36:10.808081
+  [PASS] events: nothing after the intake clock  - clock 2028-10-13
+
+7. labels
+  [PASS] labels/churn_6m.parquet: users exist in profiles, one eval_ts, labels 0/1  - 9,169 rows, 73 positive, eval 2027-10-01 00:00:00
+  [PASS] labels/default_12m.parquet: users exist in profiles, one eval_ts, labels 0/1  - 8,758 rows, 157 positive, eval 2027-10-01 00:00:00
+  [PASS] labels/fraud_12m.parquet: users exist in profiles, one eval_ts, labels 0/1  - 9,169 rows, 557 positive, eval 2027-10-01 00:00:00
+
+24/24 checks passed
+OK: 0 error(s), 2 warning(s)
+  warn:  events.parquet: stopped checking after 2000000 rows
+  warn:  labels/fraud_12m.parquet: unknown label task — validate schema manually
+
+=== [2026-12-08 07:09:01] 4. tokenize: skipped (outputs/tok/shard_manifest.json exists) ===
+
+=== [2026-12-08 07:09:01] 4b. validate the tokenized shards (notebook; stops on any FAIL) ===
+[NbConvertApp] Converting notebook notebooks/foundation_model_data_pipeline_validation.ipynb to notebook
+[IPKernelApp] WARNING | Kernel is running over TCP without encryption. All communication (including code and outputs) is sent in plain text and is susceptible to eavesdropping. Use IPC transport or launch with kernel manager-provisioned CurveZMQ keys to enable transport encryption.
+[NbConvertApp] Writing 204879 bytes to outputs/validation/foundation_model_data_pipeline_validation.ipynb
+report: outputs/validation/data_pipeline_validation_report.csv
+EXIT 0
