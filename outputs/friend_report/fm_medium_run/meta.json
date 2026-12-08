@@ -1,0 +1,19 @@
+{
+  "git_hash": "62948b10d144bf26adc639c5dfaf6c9c3a97d4bd",
+  "hardware": {
+    "cpu_count": 4,
+    "gpu": "NVIDIA A10G",
+    "gpu_count": 1,
+    "platform": "Linux-6.8.0-1069-aws-x86_64-with-glibc2.35"
+  },
+  "name": "fm_medium",
+  "seed": 0,
+  "tokenizer_hash": "0434f76d186bfb739c02c09fa1ac9b5bc32220e064432406e69b7a3f3c31644a",
+  "versions": {
+    "cuda": "13.2",
+    "numpy": "2.5.5",
+    "pyarrow": "26.0.1",
+    "python": "3.12.16",
+    "torch": "2.15.0+cu132"
+  }
+}
